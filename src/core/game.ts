@@ -8,8 +8,11 @@ import { createHiding } from '../player/hiding';
 import { createInventory } from '../player/inventory';
 import { createGardenShed } from '../puzzles/gardenShed';
 import { createPumpHouse } from '../puzzles/pumpHouse';
+import { createControlRoom } from '../puzzles/controlRoom';
+import { createMirrorHouse } from '../puzzles/mirrorHouse';
 import { createMap } from '../world/map';
 import { createLighting } from '../world/lighting';
+import { createRides } from '../world/rides';
 import { createTunnels } from '../world/tunnels';
 import { createGates } from '../world/gates';
 import { createSky } from '../world/sky';
@@ -64,6 +67,9 @@ export async function startGame() {
   const inv = createInventory(hud.items);
   const shed = createGardenShed(scene);
   const pump = createPumpHouse(scene);
+  const control = createControlRoom(scene);
+  const mirror = createMirrorHouse(scene);
+  const rides = createRides(scene);
   const tunnels = createTunnels(scene, physics, inv);
   const gates = createGates(inv, () => {
     const secret = data.pages.length === 4;
@@ -72,7 +78,8 @@ export async function startGame() {
   });
   const bats = createBats(scene, camera);
   const nightClock = createClock();
-  const enemy = TEST_ENEMY ? createTestEnemy(scene) : createEnemy(scene, physics);
+  const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics);
+  const enemy = TEST_ENEMY ? createTestEnemy(scene) : realEnemy;
   on('playerCaught', () => menu.end('Caught'));
   on('timeUp', () => menu.end('The gates have vanished'));
 
@@ -103,11 +110,15 @@ export async function startGame() {
       nightClock.update(dt);
       player.update(dt);
       const p = player.state.position;
-      const texts = [map.update(dt, p, use), shed(p, use), pump(p, use), tunnels(p, use),
+      const texts = [map.update(dt, p, use), shed(p, use), pump(p, use),
+        control(p, use), mirror(p, use), rides(p, use), tunnels(p, use),
         gates(p, use), diary.update(dt, p, use), hiding(use)];
       hud.prompt(texts.find(t => t) ?? '');
       pump.update(dt);
+      control.update(dt);
+      mirror.update(dt, p);
       enemy?.(dt, player.state);
+      rides.update(dt, p, realEnemy?.movement.getPosition());
       bats(dt);
     }
     lighting.update(dt);
