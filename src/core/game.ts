@@ -7,7 +7,9 @@ import { Player } from '../player/controller';
 import { createHiding } from '../player/hiding';
 import { createInventory } from '../player/inventory';
 import { createGardenShed } from '../puzzles/gardenShed';
+import { createPumpHouse } from '../puzzles/pumpHouse';
 import { createMap } from '../world/map';
+import { createLighting } from '../world/lighting';
 import { createTunnels } from '../world/tunnels';
 import { createGates } from '../world/gates';
 import { createSky } from '../world/sky';
@@ -50,6 +52,7 @@ export async function startGame() {
 
   const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const map = createMap(scene, physics);
+  const lighting = createLighting(scene);
   const sky = createSky(scene);
   const start = document.getElementById('start')!;
   const input = new Input(renderer.domElement, start);
@@ -60,6 +63,7 @@ export async function startGame() {
   const diary = createDiary(scene);
   const inv = createInventory(hud.items);
   const shed = createGardenShed(scene);
+  const pump = createPumpHouse(scene);
   const tunnels = createTunnels(scene, physics, inv);
   const gates = createGates(inv, () => {
     const secret = data.pages.length === 4;
@@ -99,12 +103,14 @@ export async function startGame() {
       nightClock.update(dt);
       player.update(dt);
       const p = player.state.position;
-      const texts = [map.update(dt, p, use), shed(p, use), tunnels(p, use),
+      const texts = [map.update(dt, p, use), shed(p, use), pump(p, use), tunnels(p, use),
         gates(p, use), diary.update(dt, p, use), hiding(use)];
       hud.prompt(texts.find(t => t) ?? '');
+      pump.update(dt);
       enemy?.(dt, player.state);
       bats(dt);
     }
+    lighting.update(dt);
     sky(dt, camera.position);
     renderer.render(scene, camera);
     stats.end();
