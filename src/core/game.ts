@@ -12,7 +12,9 @@ import { createControlRoom } from '../puzzles/controlRoom';
 import { createMirrorHouse } from '../puzzles/mirrorHouse';
 import { createMap } from '../world/map';
 import { createLighting } from '../world/lighting';
-import { createRides } from '../world/rides';
+import { createRides, RIDE_POSITIONS } from '../world/rides';
+import { createAudio, AUDIO_CONFIG } from '../audio/sound';
+import { createParkMap } from '../ui/parkMap';
 import { createTunnels } from '../world/tunnels';
 import { createGates } from '../world/gates';
 import { createSky } from '../world/sky';
@@ -69,7 +71,11 @@ export async function startGame() {
   const pump = createPumpHouse(scene);
   const control = createControlRoom(scene);
   const mirror = createMirrorHouse(scene);
-  const rides = createRides(scene);
+  const audio = createAudio();
+  const parkMap = createParkMap();
+  const rides = createRides(scene, {
+    onSwingsStartle: () => audio.playSwingCreak(),
+  });
   const tunnels = createTunnels(scene, physics, inv);
   const gates = createGates(inv, () => {
     const secret = data.pages.length === 4;
@@ -119,6 +125,13 @@ export async function startGame() {
       mirror.update(dt, p);
       enemy?.(dt, player.state);
       rides.update(dt, p, realEnemy?.movement.getPosition());
+      const distToCarousel = Math.hypot(p.x - RIDE_POSITIONS.carousel.x, p.z - RIDE_POSITIONS.carousel.z);
+      audio.update({
+        carouselActive: rides.controller.isPowered(),
+        carouselProximity: Math.max(0, 1 - distToCarousel / AUDIO_CONFIG.carouselMaxRange),
+        trainRunning: rides.controller.isTrainRunning(),
+      });
+      parkMap.update(p, rides.controller.getLastEnemyReveal());
       bats(dt);
     }
     lighting.update(dt);
