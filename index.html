@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The Cursed Park</title>
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#dfe6ff;font:16px Georgia,serif;touch-action:none}
+    canvas{display:block}
+    #clock{position:fixed;top:14px;left:18px;font-size:24px}
+    #info{position:fixed;bottom:16px;width:100%;text-align:center;pointer-events:none}
+    #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;background:#fff8;border-radius:2px}
+    #start{position:fixed;inset:0;display:grid;place-content:center;text-align:center;background:#03050ccc;cursor:pointer;z-index:5}
+  </style>
+</head>
+<body>
+  <div id="clock"></div>
+  <div id="dot"></div>
+  <div id="info"></div>
+  <div id="start"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
