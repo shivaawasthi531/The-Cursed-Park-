@@ -106,8 +106,8 @@ Keep files small, use events between modules, and add only original art and soun
 
 ## Team
 
-- [Shiva Awasthi](https://github.com/shivaawasthi531): player, world, UI and platform
-- Second member: enemy, clock, rides, lighting, audio and puzzles
+- [Shiva Awasthi](https://github.com/shivaawasthi531):
+- Samarth Sharma
 
 ## License
 
