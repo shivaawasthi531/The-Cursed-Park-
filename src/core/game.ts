@@ -1,0 +1,107 @@
+/// <reference types="vite/client" />
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Input } from './input';
+import { load, save, data } from './save';
+import { Player } from '../player/controller';
+import { createHiding } from '../player/hiding';
+import { createInventory } from '../player/inventory';
+import { createGardenShed } from '../puzzles/gardenShed';
+import { createMap } from '../world/map';
+import { createTunnels } from '../world/tunnels';
+import { createGates } from '../world/gates';
+import { createSky } from '../world/sky';
+import { createBats } from '../world/bats';
+import { createHud } from '../ui/hud';
+import { createMenu } from '../ui/menu';
+import { createDiary } from '../ui/diary';
+import { createStats } from '../ui/stats';
+import { crazy } from '../platform/crazy';
+import { createTestEnemy } from '../enemy/testEnemy';
+import { emit, on } from '../shared/events';
+
+const TEST_ENEMY = true; // friend ka enemy ready ho jaye toh false
+
+export async function startGame() {
+  await RAPIER.init();
+  await crazy.init();
+  await load();
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  document.body.prepend(renderer.domElement);
+  const stats = createStats(renderer);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 55);
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  const map = createMap(scene, physics);
+  const sky = createSky(scene);
+  const start = document.getElementById('start')!;
+  const input = new Input(renderer.domElement, start);
+  const player = new Player(physics, camera, input);
+  const hiding = createHiding(map.hideSpots, player.state);
+  const hud = createHud();
+  const menu = createMenu();
+  const diary = createDiary(scene);
+  const inv = createInventory(hud.items);
+  const shed = createGardenShed(scene);
+  const tunnels = createTunnels(scene, physics, inv);
+  const gates = createGates(inv, () => {
+    const secret = data.pages.length === 4;
+    if (secret) { data.hardMode = true; save(); }
+    menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
+  });
+  const bats = createBats(scene, camera);
+  const enemy = TEST_ENEMY ? createTestEnemy(scene) : null;
+  on('playerCaught', () => menu.end('Caught'));
+  on('timeUp', () => menu.end('The gates have vanished'));
+
+  start.addEventListener('click', () => crazy.start());
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && !diary.open) menu.pause();
+  });
+  addEventListener('keydown', e => {
+    if (start.style.display !== 'none' || menu.state.over) return;
+    if (e.code === 'KeyJ' && !menu.state.paused) diary.toggle();
+    if (e.code === 'KeyP') { document.exitPointerLock(); menu.pause(); }
+    // test keys: friend ke events fake karne ke liye
+    if (import.meta.env.DEV && e.code === 'KeyK') {
+      emit('puzzleSolved', { reward: 'tunnel' });
+      emit('puzzleSolved', { reward: 'masterKey' });
+    }
+    if (import.meta.env.DEV && e.code === 'KeyT') emit('timeUp', {});
+  });
+
+  const clock = new THREE.Clock();
+  camera.position.set(3, 1.65, 9);
+  renderer.setAnimationLoop(() => {
+    stats.begin();
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const use = input.takeUse();
+    if (start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
+      player.update(dt);
+      const p = player.state.position;
+      const texts = [map.update(dt, p, use), shed(p, use), tunnels(p, use),
+        gates(p, use), diary.update(dt, p, use), hiding(use)];
+      hud.prompt(texts.find(t => t) ?? '');
+      enemy?.(dt, player.state);
+      bats(dt);
+    }
+    sky(dt, camera.position);
+    renderer.render(scene, camera);
+    stats.end();
+  });
+}
