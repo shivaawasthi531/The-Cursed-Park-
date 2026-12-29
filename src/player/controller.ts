@@ -8,7 +8,8 @@ import type { Input } from '../core/input';
 export class Player {
   state: PlayerState = { position: { x: 0, y: 0, z: 0 }, crouching: false, running: false, hidden: false };
   private body; private collider; private ctrl;
-  private yaw = 0; private pitch = 0; private eye = CONFIG.eyeStand; private bob = 0; private noise = 0;
+  private yaw = 0; private pitch = 0; private eye = CONFIG.eyeStand; private bob = 0;
+  private stepDistance = CONFIG.stepLen.walk * 0.5; private stepStride = CONFIG.stepLen.walk;
 
   constructor(private physics: RAPIER.World, private camera: THREE.PerspectiveCamera, private input: Input) {
     this.body = physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -40,14 +41,31 @@ export class Player {
     const p = this.body.translation();
     s.position = { x: p.x, y: p.y, z: p.z };
     this.eye = THREE.MathUtils.damp(this.eye, s.crouching || s.hidden ? CONFIG.eyeCrouch : CONFIG.eyeStand, 10, dt);
-    if (moving) this.bob += dt * speed * 3;
+    const mode = s.crouching ? 'crouch' : s.running ? 'run' : 'walk';
+    const stride = CONFIG.stepLen[mode];
+    const travelled = Math.hypot(m.x, m.z);
+    if (moving && travelled > 0.0001) {
+      if (this.stepStride !== stride) {
+        this.stepDistance = this.stepDistance / this.stepStride * stride;
+        this.stepStride = stride;
+      }
+      this.stepDistance += travelled;
+      while (this.stepDistance >= stride) {
+        this.stepDistance -= stride;
+        emit('playerStep', { position: s.position, mode });
+        emit('playerNoise', {
+          position: s.position,
+          loudness: mode === 'run' ? 1 : mode === 'crouch' ? 0.1 : 0.4,
+        });
+        this.bob = Math.PI * 1.5;
+      }
+      this.bob = (Math.PI * 1.5 + this.stepDistance / stride * Math.PI * 2) % (Math.PI * 2);
+    } else {
+      this.stepStride = stride;
+      this.stepDistance = stride * 0.5;
+      this.bob = Math.PI * 1.5;
+    }
     this.camera.position.set(p.x, p.y - 0.87 + this.eye + (moving ? Math.sin(this.bob) * 0.035 : 0), p.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
-
-    this.noise += dt;
-    if (moving && this.noise > 0.4) {
-      this.noise = 0;
-      emit('playerNoise', { position: s.position, loudness: s.running ? 1 : s.crouching ? 0.1 : 0.4 });
-    }
   }
 }

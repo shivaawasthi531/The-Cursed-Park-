@@ -3,6 +3,7 @@ import { CONFIG } from '../shared/config';
 import { on } from '../shared/events';
 import { onEnemyProximity, type EnemyProximityPayload } from '../enemy/brain';
 import { ENEMY_SENSE_CONFIG } from '../enemy/senses';
+import { createFootsteps } from './footsteps';
 
 /**
  * Hearing asymmetry tuning:
@@ -57,6 +58,7 @@ function buildWavDataUri(
   durationSeconds: number,
   sampleAt: (t: number, i: number, total: number) => number,
   sampleRate = 11025,
+  smoothLoop = false,
 ): string {
   const total = Math.max(1, Math.floor(durationSeconds * sampleRate));
   const dataBytes = total * 2;
@@ -81,9 +83,16 @@ function buildWavDataUri(
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
 
+  const fadeSamples = Math.min(Math.floor(sampleRate * 0.012), Math.floor(total / 2));
   for (let i = 0; i < total; i += 1) {
     const t = i / sampleRate;
-    const v = Math.max(-1, Math.min(1, sampleAt(t, i, total)));
+    const fadeIn = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, i / fadeSamples)) : 1;
+    const fadeOut = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, (total - 1 - i) / fadeSamples)) : 1;
+    const sample = sampleAt(t, i, total) * Math.min(fadeIn, fadeOut);
+    const magnitude = Math.abs(sample);
+    const v = magnitude <= 0.92
+      ? sample
+      : Math.sign(sample) * (0.92 + 0.08 * Math.tanh((magnitude - 0.92) / 0.08));
     view.setInt16(44 + i * 2, v * 0x7fff, true);
   }
 
@@ -93,10 +102,17 @@ function buildWavDataUri(
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-// Deterministic pseudo-noise (keeps generated audio consistent & tiny).
-function noise(i: number): number {
-  const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return (x - Math.floor(x)) * 2 - 1;
+function noiseHash(i: number, seed: number): number {
+  const value = Math.sin(i * 12.9898 + 78.233 + seed * 31.71) * 43758.5453;
+  return (value - Math.floor(value)) * 2 - 1;
+}
+
+function noise(i: number, seed: number): number {
+  const position = i / 4;
+  const sample = Math.floor(position);
+  const fraction = position - sample;
+  const blend = fraction * fraction * (3 - 2 * fraction);
+  return noiseHash(sample, seed) * (1 - blend) + noiseHash(sample + 1, seed) * blend;
 }
 
 export interface RideAudioState {
@@ -121,19 +137,7 @@ export interface GameAudio {
 export function createAudio(): GameAudio {
   Howler.volume(AUDIO_CONFIG.masterVolume);
 
-  // TEMP/TODO: Replace synthesized procedural cues with final original compressed .ogg/.mp3 files.
-  const stepCrouch = new Howl({
-    src: [buildWavDataUri(0.11, (t, i, n) => noise(i) * Math.sin((Math.PI * i) / n) * 0.28 * Math.exp(-t * 28))],
-    volume: 0.25,
-  });
-  const stepWalk = new Howl({
-    src: [buildWavDataUri(0.14, (t, i, n) => (noise(i) * 0.55 + Math.sin(t * 260) * 0.35) * Math.sin((Math.PI * i) / n) * Math.exp(-t * 20))],
-    volume: 0.45,
-  });
-  const stepRun = new Howl({
-    src: [buildWavDataUri(0.16, (t, i, n) => (noise(i) * 0.7 + Math.sin(t * 180) * 0.5) * Math.sin((Math.PI * i) / n) * Math.exp(-t * 14))],
-    volume: 0.65,
-  });
+  const footsteps = createFootsteps();
 
   // Entity heavy footstep (player hears it coming inside playerHearingRange)
   const enemyStep = new Howl({
@@ -146,8 +150,8 @@ export function createAudio(): GameAudio {
     src: [buildWavDataUri(1.4, (t, i) => {
       const env = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 1.4);
       const screech = Math.sin(t * 2 * Math.PI * (1480 + Math.sin(t * 9) * 190)) * 0.28;
-      return (screech + noise(i) * 0.14) * env;
-    })],
+      return (screech + noise(i, 1) * 0.14) * env;
+    }, 11025, true)],
     loop: true,
     volume: 0,
   });
@@ -157,7 +161,7 @@ export function createAudio(): GameAudio {
     src: [buildWavDataUri(0.85, (t, i) => {
       const env = Math.exp(-t * 2.4);
       const chord = Math.sin(t * 2 * Math.PI * 220) + Math.sin(t * 2 * Math.PI * 311) + Math.sin(t * 2 * Math.PI * 659);
-      return (chord * 0.28 + noise(i) * 0.35) * env;
+      return (chord * 0.28 + noise(i, 2) * 0.35) * env;
     })],
     volume: 0.95,
   });
@@ -166,9 +170,9 @@ export function createAudio(): GameAudio {
   const ambience = new Howl({
     src: [buildWavDataUri(3.0, (t, i) => {
       const drone = Math.sin(t * 2 * Math.PI * 48) * 0.32 + Math.sin(t * 2 * Math.PI * 72.5) * 0.18;
-      const wind = noise(i) * 0.08 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.5));
+      const wind = noise(i, 3) * 0.08 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.5));
       return drone + wind;
-    })],
+    }, 11025, true)],
     loop: true,
     volume: 0.18,
   });
@@ -189,7 +193,7 @@ export function createAudio(): GameAudio {
       const idx = Math.floor((t / 2.4) * notes.length) % notes.length;
       const localT = (t % 0.3);
       return Math.sin(t * 2 * Math.PI * notes[idx]) * Math.exp(-localT * 6.5) * 0.45;
-    })],
+    }, 11025, true)],
     loop: true,
     volume: 0,
   });
@@ -198,8 +202,8 @@ export function createAudio(): GameAudio {
   const trainRumble = new Howl({
     src: [buildWavDataUri(0.9, (t, i) => {
       const chug = 0.45 + 0.55 * Math.abs(Math.sin(t * 2 * Math.PI * 3.3));
-      return (Math.sin(t * 2 * Math.PI * 82) * 0.45 + noise(i) * 0.25) * chug;
-    })],
+      return (Math.sin(t * 2 * Math.PI * 82) * 0.45 + noise(i, 4) * 0.25) * chug;
+    }, 11025, true)],
     loop: true,
     volume: 0,
   });
@@ -208,7 +212,7 @@ export function createAudio(): GameAudio {
   const swingCreak = new Howl({
     src: [buildWavDataUri(0.55, (t, i) => {
       const pitch = 780 - t * 320 + Math.sin(t * 18) * 35;
-      return (Math.sin(t * 2 * Math.PI * pitch) * 0.45 + noise(i) * 0.1) * Math.sin((Math.PI * t) / 0.55);
+      return (Math.sin(t * 2 * Math.PI * pitch) * 0.45 + noise(i, 5) * 0.1) * Math.sin((Math.PI * t) / 0.55);
     })],
     volume: 0.45,
   });
@@ -233,12 +237,8 @@ export function createAudio(): GameAudio {
     window.addEventListener('keydown', unlock, { once: true });
   }
 
-  // Player footsteps triggered strictly via shared `playerNoise` event.
-  on('playerNoise', ({ loudness }) => {
-    if (!started) return;
-    if (loudness <= 0.15) stepCrouch.play();
-    else if (loudness <= 0.55) stepWalk.play();
-    else stepRun.play();
+  on('playerStep', ({ position, mode }) => {
+    if (started) footsteps.play(position, mode);
   });
 
   // Jumpscare sting on catch.
