@@ -18,9 +18,11 @@ import { createDiary } from '../ui/diary';
 import { createStats } from '../ui/stats';
 import { crazy } from '../platform/crazy';
 import { createTestEnemy } from '../enemy/testEnemy';
+import { createEnemy } from '../enemy/brain';
+import { createClock } from './clock';
 import { emit, on } from '../shared/events';
 
-const TEST_ENEMY = true; // friend ka enemy ready ho jaye toh false
+const TEST_ENEMY = false; // tuned M2 enemy AI active (flip true to fall back to testEnemy)
 
 export async function startGame() {
   await RAPIER.init();
@@ -65,7 +67,8 @@ export async function startGame() {
     menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
   });
   const bats = createBats(scene, camera);
-  const enemy = TEST_ENEMY ? createTestEnemy(scene) : null;
+  const nightClock = createClock();
+  const enemy = TEST_ENEMY ? createTestEnemy(scene) : createEnemy(scene, physics);
   on('playerCaught', () => menu.end('Caught'));
   on('timeUp', () => menu.end('The gates have vanished'));
 
@@ -83,6 +86,7 @@ export async function startGame() {
       emit('puzzleSolved', { reward: 'masterKey' });
     }
     if (import.meta.env.DEV && e.code === 'KeyT') emit('timeUp', {});
+    if (import.meta.env.DEV && e.code === 'KeyU') nightClock.jumpToHour(nightClock.getHour() + 1);
   });
 
   const clock = new THREE.Clock();
@@ -92,6 +96,7 @@ export async function startGame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     const use = input.takeUse();
     if (start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
+      nightClock.update(dt);
       player.update(dt);
       const p = player.state.position;
       const texts = [map.update(dt, p, use), shed(p, use), tunnels(p, use),
