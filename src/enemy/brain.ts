@@ -8,6 +8,25 @@ import { EnemySenses, type SenseSnapshot } from './senses';
 
 export type EnemyState = 'patrol' | 'investigate' | 'search' | 'chase';
 
+export interface EnemyProximityPayload {
+  distance: number;
+  state: EnemyState;
+  speed: number;
+  isEvilHour: boolean;
+  stepped: boolean;
+}
+
+const proximityListeners = new Set<(payload: EnemyProximityPayload) => void>();
+
+/**
+ * Subscribe to enemy proximity & footstep updates (decoupled from M1 code).
+ * Used by `src/audio/sound.ts` for entity footsteps and nail-scraping cues.
+ */
+export function onEnemyProximity(fn: (payload: EnemyProximityPayload) => void): () => void {
+  proximityListeners.add(fn);
+  return () => { proximityListeners.delete(fn); };
+}
+
 export interface EnemyBrainOptions {
   senses: EnemySenses;
   movement: EnemyMovement;
@@ -74,6 +93,7 @@ export class EnemyBrain {
   private searchDuration: number = ENEMY_BRAIN_CONFIG.searchDurationSeconds;
   private searchAngle = 0;
   private repathTimer = 0;
+  private stepTimer = 0;
   private currentSpeed: number = ENEMY_BRAIN_CONFIG.patrolSpeed;
 
   constructor(options: EnemyBrainOptions) {
@@ -172,6 +192,28 @@ export class EnemyBrain {
       case 'investigate': this.updateInvestigate(dt, sense); break;
       case 'search': this.updateSearch(dt, sense); break;
       case 'chase': this.updateChase(dt, player, sense); break;
+    }
+
+    // Emit enemy proximity & rhythmic footstep cue for audio.
+    if (proximityListeners.size > 0) {
+      const updatedPos = this.movement.getPosition();
+      const distance = Math.hypot(player.position.x - updatedPos.x, player.position.z - updatedPos.z);
+      let stepped = false;
+      if (this.currentSpeed > 0.2 && !this.movement.isTraversingTunnel()) {
+        this.stepTimer -= dt;
+        if (this.stepTimer <= 0) {
+          stepped = true;
+          this.stepTimer = this.state === 'chase' ? 0.34 : this.state === 'investigate' ? 0.5 : 0.72;
+        }
+      }
+      const payload: EnemyProximityPayload = {
+        distance,
+        state: this.state,
+        speed: this.currentSpeed,
+        isEvilHour: this.isEvilHour,
+        stepped,
+      };
+      for (const fn of proximityListeners) fn(payload);
     }
   }
 
