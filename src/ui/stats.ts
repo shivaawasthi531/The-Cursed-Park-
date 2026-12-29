@@ -1,6 +1,6 @@
 import type * as THREE from 'three';
 
-export function createStats(renderer: THREE.WebGLRenderer) {
+export function createStats(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const el = document.createElement('pre');
   el.style.cssText = 'position:fixed;top:52px;left:18px;margin:0;padding:8px 10px;background:#000b;color:#7f7;font:12px monospace;pointer-events:none;z-index:10';
   document.body.append(el);
@@ -32,6 +32,10 @@ export function createStats(renderer: THREE.WebGLRenderer) {
       const fps = frames * 1000 / span, cpu = work / frames;
       const mem = (performance as any).memory;
       const info = renderer.info;
+      let meshes = 0;
+      scene.traverse(object => {
+        if (object.type === 'Mesh' || object.type === 'InstancedMesh') meshes++;
+      });
       if (show) el.textContent = [
         `FPS        ${fps.toFixed(0)}`,
         `Frame      ${(1000 / fps).toFixed(1)} ms (worst ${worst.toFixed(0)})`,
@@ -39,6 +43,7 @@ export function createStats(renderer: THREE.WebGLRenderer) {
         `CPU load   ${(cpu * fps / 10).toFixed(0)} %`,
         `Draw calls ${info.render.calls}`,
         `Triangles  ${(info.render.triangles / 1000).toFixed(0)}k`,
+        `Meshes     ${meshes}`,
         `Geometries ${info.memory.geometries}`,
         `Textures   ${info.memory.textures}`,
         `JS memory  ${mem ? (mem.usedJSHeapSize / 1048576).toFixed(0) + ' MB' : 'n/a'}`,

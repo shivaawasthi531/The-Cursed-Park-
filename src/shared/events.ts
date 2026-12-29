@@ -1,6 +1,7 @@
 import type { Vec3 } from './types';
 export interface Events {
   playerNoise: { position: Vec3; loudness: number };
+  playerStep: { position: Vec3; mode: 'crouch' | 'walk' | 'run' };
   playerHidden: { hidden: boolean };
   playerCaught: {};
   hourChanged: { hour: number };

@@ -25,9 +25,10 @@ import { createDiary } from '../ui/diary';
 import { createStats } from '../ui/stats';
 import { crazy } from '../platform/crazy';
 import { createTestEnemy } from '../enemy/testEnemy';
-import { createEnemy } from '../enemy/brain';
+import { createEnemy, onEnemyProximity } from '../enemy/brain';
 import { createClock } from './clock';
 import { emit, on } from '../shared/events';
+import { createGrade, GRADE } from '../render/grade';
 
 const TEST_ENEMY = false; // tuned M2 enemy AI active (flip true to fall back to testEnemy)
 
@@ -45,16 +46,19 @@ export async function startGame() {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   document.body.prepend(renderer.domElement);
-  const stats = createStats(renderer);
-
   const scene = new THREE.Scene();
+  const stats = createStats(renderer, scene);
   const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 55);
+  const grade = createGrade(renderer, scene, camera);
+  onEnemyProximity(({ distance }) => {
+    grade.setDanger(THREE.MathUtils.clamp(1 - distance / GRADE.dangerRange, 0, 1));
+  });
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    grade.resize();
   });
-
   const physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   const map = createMap(scene, physics);
   const lighting = createLighting(scene);
@@ -109,6 +113,7 @@ export async function startGame() {
   const clock = new THREE.Clock();
   camera.position.set(3, 1.65, 9);
   renderer.setAnimationLoop(() => {
+    renderer.info.reset();
     stats.begin();
     const dt = Math.min(clock.getDelta(), 0.05);
     const use = input.takeUse();
@@ -136,7 +141,7 @@ export async function startGame() {
     }
     lighting.update(dt);
     sky(dt, camera.position);
-    renderer.render(scene, camera);
+    grade.render(dt);
     stats.end();
   });
 }
