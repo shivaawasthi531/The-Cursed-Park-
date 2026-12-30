@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="The Cursed Park: a moonlit amusement park with a veiled figure on the path" width="100%">
+<img src="banner.svg" alt="The Cursed Park: a moonlit amusement park with a veiled figure on the path" width="100%">
 
 <br>
 
-<img src="docs/icon.svg" alt="The Cursed Park icon" width="110">
+<img src="icon.svg" alt="The Cursed Park icon" width="110">
 
 ### The gates are locked. The park is awake.
 
