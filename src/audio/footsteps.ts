@@ -291,7 +291,12 @@ export function createFootsteps() {
   }
 
   return {
-    play(position: Vec3, mode: StepMode): void {
+    play(
+      position: Vec3,
+      mode: StepMode,
+      listenerPosition?: Vec3,
+      listenerForward?: Vec3,
+    ): void {
       const context = Howler.ctx;
       if (!context || !Howler.masterGain) return;
       prepare(context);
@@ -317,10 +322,21 @@ export function createFootsteps() {
 
       // Alternating left/right foot pan
       left = !left;
-      const pan = (left ? -1 : 1) * (0.03 + random() * 0.09);
+      let pan = (left ? -1 : 1) * (0.03 + random() * 0.09);
+      let distanceGain = 1;
+      if (listenerPosition && listenerForward) {
+        const dx = position.x - listenerPosition.x;
+        const dz = position.z - listenerPosition.z;
+        const distance = Math.hypot(dx, dz);
+        const rightX = -listenerForward.z;
+        const rightZ = listenerForward.x;
+        pan += distance > 0.001 ? (dx * rightX + dz * rightZ) / distance * 0.72 : 0;
+        distanceGain = 1 / (1 + distance * 0.11);
+      }
+      pan = Math.max(-1, Math.min(1, pan));
 
       // Heel impact
-      trigger(context, selected.heel, mode, gain, rate, pan);
+      trigger(context, selected.heel, mode, gain * distanceGain, rate, pan);
 
       // Toe roll — slightly delayed, softer, duller
       const toeDelay = mode === 'run' ? 0.05 + random() * 0.012 : 0.065 + random() * 0.022;
@@ -328,7 +344,7 @@ export function createFootsteps() {
         context,
         selected.toe,
         mode,
-        gain * 0.58,
+        gain * 0.58 * distanceGain,
         rate * (0.99 + random() * 0.02),
         pan,
         toeDelay,
@@ -340,7 +356,7 @@ export function createFootsteps() {
           context,
           clothBuffer,
           mode,
-          gain * 0.24,
+          gain * 0.24 * distanceGain,
           0.96 + random() * 0.08,
           pan,
           mode === 'run' ? 0.01 : 0.02,

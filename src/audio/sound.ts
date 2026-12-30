@@ -3,6 +3,8 @@ import { CONFIG } from '../shared/config';
 import { on } from '../shared/events';
 import { onEnemyProximity, type EnemyProximityPayload } from '../enemy/brain';
 import { ENEMY_SENSE_CONFIG } from '../enemy/senses';
+import { createFootsteps } from './footsteps';
+import type { Vec3 } from '../shared/types';
 import backgroundMusicUrl from '../../backgroundmusic.mp3';
 import jumpscareAudioUrl from '../../jumpscare.mp3';
 import walkAudioUrl from '../../walk.mp3.mp3';
@@ -52,15 +54,16 @@ export function computeEnemyAudioLevels(distance: number, isEvilHour: boolean): 
   };
 }
 
-// ---------------------------------------------------------------------------
-// WAV synthesis (kept well under 8 MB total). TEMP/TODO: swap for final
-// compressed original .ogg/.mp3 assets once recorded.
-// ---------------------------------------------------------------------------
-
+/**
+ * Generates tiny, 100% ORIGINAL synthesized WAV data URLs (kept well under 8 MB total).
+ * TEMP/TODO: Swap these procedural placeholders with final compressed original .ogg/.mp3
+ * files once final audio assets are recorded.
+ */
 function buildWavDataUri(
   durationSeconds: number,
   sampleAt: (t: number, i: number, total: number) => number,
   sampleRate = 11025,
+  smoothLoop = false,
 ): string {
   const total = Math.max(1, Math.floor(durationSeconds * sampleRate));
   const dataBytes = total * 2;
@@ -85,9 +88,16 @@ function buildWavDataUri(
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
 
+  const fadeSamples = Math.min(Math.floor(sampleRate * 0.012), Math.floor(total / 2));
   for (let i = 0; i < total; i += 1) {
     const t = i / sampleRate;
-    const v = Math.max(-1, Math.min(1, sampleAt(t, i, total)));
+    const fadeIn = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, i / fadeSamples)) : 1;
+    const fadeOut = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, (total - 1 - i) / fadeSamples)) : 1;
+    const sample = sampleAt(t, i, total) * Math.min(fadeIn, fadeOut);
+    const magnitude = Math.abs(sample);
+    const v = magnitude <= 0.92
+      ? sample
+      : Math.sign(sample) * (0.92 + 0.08 * Math.tanh((magnitude - 0.92) / 0.08));
     view.setInt16(44 + i * 2, v * 0x7fff, true);
   }
 
@@ -97,60 +107,17 @@ function buildWavDataUri(
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-// Deterministic pseudo-noise (keeps generated audio consistent & tiny).
-function noise(i: number): number {
-  const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-  return (x - Math.floor(x)) * 2 - 1;
+function noiseHash(i: number, seed: number): number {
+  const value = Math.sin(i * 12.9898 + 78.233 + seed * 31.71) * 43758.5453;
+  return (value - Math.floor(value)) * 2 - 1;
 }
 
-// ---------------------------------------------------------------------------
-// Horror DSP helpers
-// ---------------------------------------------------------------------------
-
-/** One-pole lowpass over the deterministic noise stream. Produces wind/dirt/grit. */
-function makeLP(cutoff: number) {
-  let y = 0;
-  return (i: number): number => {
-    y += cutoff * (noise(i) - y);
-    return y;
-  };
-}
-
-/** Two-pole resonant-ish lowpass (cascaded) — gives a rounder, "body" tone. */
-function makeLP2(cutoff: number) {
-  const a = makeLP(cutoff);
-  const b = makeLP(cutoff);
-  return (i: number): number => b(i) + a(i) * 0; // placeholder to keep API simple
-}
-
-/** Inharmonic partial cluster — the foundation of "wrong" horror tones. */
-function inharmonic(t: number, base: number, partials: number[]): number {
-  let s = 0;
-  for (let k = 0; k < partials.length; k += 1) {
-    s += Math.sin(t * 2 * Math.PI * base * partials[k]) / (k + 1);
-  }
-  return s / partials.length;
-}
-
-/** Slow random-walk LFO. Produces irregularity so loops never sound mechanical. */
-function makeDrift(rate: number, seed = 0) {
-  let v = 0;
-  return (t: number): number => {
-    v += rate * (Math.sin(t * 0.7 + seed) * Math.sin(t * 1.3 + seed * 2) - v);
-    return v;
-  };
-}
-
-/** Soft-clip / saturation — adds warmth and "tape" character. */
-function saturate(x: number, drive = 1.5): number {
-  return Math.tanh(x * drive) / Math.tanh(drive);
-}
-
-/** Cheap formant-ish filter: boosts a moving band to mimic a throat/vowel. */
-function formant(t: number, f0: number, centre: number, q: number): number {
-  const x = Math.sin(t * 2 * Math.PI * f0);
-  const c = Math.exp(-Math.pow((f0 - centre) / q, 2));
-  return x * c;
+function noise(i: number, seed: number): number {
+  const position = i / 4;
+  const sample = Math.floor(position);
+  const fraction = position - sample;
+  const blend = fraction * fraction * (3 - 2 * fraction);
+  return noiseHash(sample, seed) * (1 - blend) + noiseHash(sample + 1, seed) * blend;
 }
 
 export interface RideAudioState {
@@ -159,8 +126,16 @@ export interface RideAudioState {
   trainRunning: boolean;
 }
 
+export interface AudioFrameState {
+  position: Vec3;
+  forward: Vec3;
+  running: boolean;
+  crouching: boolean;
+  hidden: boolean;
+}
+
 export interface GameAudio {
-  update(ridesState: RideAudioState): void;
+  update(ridesState: RideAudioState, dt?: number, frame?: AudioFrameState): void;
   setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void;
   playSwingCreak(): void;
   playJumpscare(): void;
@@ -177,220 +152,433 @@ export interface GameAudio {
 export function createAudio(): GameAudio {
   Howler.volume(AUDIO_CONFIG.masterVolume);
 
-  // -------------------------------------------------------------------------
-  // Player footsteps
-  // -------------------------------------------------------------------------
-
-  // Crouch: soft dirt scuff, low energy, no clear impact.
-  const stepCrouch = new Howl({
-    src: [buildWavDataUri(0.18, (t, i, n) => {
-      const lp = makeLP(0.1);
-      const dirt = lp(i) * 0.7;
-      const thump = Math.sin(t * 2 * Math.PI * 52) * Math.exp(-t * 42) * 0.45;
-      const env = Math.sin((Math.PI * i) / n);
-      return (dirt + thump) * env * 0.35;
-    })],
-    volume: 0.3,
+  const footsteps = createFootsteps();
+  const backgroundMusic = new Howl({
+    src: [backgroundMusicUrl],
+    loop: true,
+    volume: 0.32,
   });
-
   const walkLoop = new Howl({
     src: [walkAudioUrl],
     loop: true,
-    volume: 0.55,
+    volume: 0.2,
   });
   const runLoop = new Howl({
     src: [runAudioUrl],
     loop: true,
-    volume: 0.7,
+    volume: 0.26,
   });
+  let movementMode: 'idle' | 'crouch' | 'walk' | 'run' = 'idle';
 
-  // -------------------------------------------------------------------------
-  // Entity footsteps — sub-bass thump + wet squelch + throat growl.
-  // This is the "oh god it's close" sound.
-  // -------------------------------------------------------------------------
-  const enemyStep = new Howl({
-    src: [buildWavDataUri(0.55, (t, i) => {
-      const lp = makeLP(0.09);
-      const squelch = lp(i) * 0.55;
-      // Sub-bass drop (you feel it more than hear it)
-      const sub = Math.sin(t * 2 * Math.PI * (46 - t * 30)) * Math.exp(-t * 9) * 1.1;
-      // Wet thud — short broadband burst
-      const thud = noise(i) * Math.exp(-t * 55) * 0.5;
-      // Throat growl — formant-swept inharmonic cluster
-      const growl = formant(t, 92 + Math.sin(t * 11) * 6, 320, 120) * Math.exp(-t * 5) * 0.6;
-      return saturate(sub + squelch + thud + growl, 1.8) * 0.8;
+  // Weighty entity footfalls use their own damp grit and material-specific resonance.
+  const makeEntityStep = (surface: 'grass' | 'stone' | 'wood', seed: number) => new Howl({
+    src: [buildWavDataUri(0.34, (t, i) => {
+      const impact = Math.exp(-t * (surface === 'stone' ? 11 : 8));
+      const body = Math.sin(t * Math.PI * 2 * (surface === 'wood' ? 88 : surface === 'stone' ? 58 : 49)) * 0.42;
+      const upper = Math.sin(t * Math.PI * 2 * (surface === 'wood' ? 172 : 112)) * Math.exp(-t * 13) * 0.11;
+      const texture = noise(i * (surface === 'stone' ? 2.2 : 0.75), seed) * Math.exp(-t * (surface === 'stone' ? 23 : 13));
+      return (body + upper + texture * (surface === 'stone' ? 0.22 : 0.16)) * impact;
     })],
-    volume: 0.85,
+    volume: 0,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 23, rolloffFactor: 1.25,
   });
+  const enemyStep = makeEntityStep('stone', 173);
+  const enemyStepGrass = makeEntityStep('grass', 179);
+  const enemyStepWood = makeEntityStep('wood', 181);
 
-  // -------------------------------------------------------------------------
-  // Nail-scrape proximity loop — resonant metallic screech.
-  // Slow drift keeps the loop from sounding mechanical.
-  // -------------------------------------------------------------------------
+  // Eerie nail-scrape proximity loop (scales up as enemy closes in)
   const nailScrape = new Howl({
-    src: [buildWavDataUri(2.8, (t, i) => {
-      const drift = makeDrift(0.35, 1.7)(t);
-      const lp = makeLP(0.5);
-      // Inharmonic metal partials (not a musical chord — deliberately ugly)
-      const metal = inharmonic(
-        t + drift * 0.02,
-        1180 + drift * 90,
-        [1, 1.41, 2.07, 2.83, 3.61, 4.37],
-      );
-      // High-frequency friction noise
-      const friction = lp(i) * 0.35 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.9));
-      // Slow breathing swell
-      const env = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.36 + drift * 2);
-      // Occasional "catch" — a sharp bite when the nail hits a groove
-      const bite = Math.exp(-Math.pow((t % 1.4) * 10 - 3, 2)) * Math.sin(t * 2 * Math.PI * 2400) * 0.3;
-      return saturate((metal * 0.5 + friction + bite) * env, 1.4);
-    })],
+    src: [buildWavDataUri(1.4, (t, i) => {
+      const env = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 1.4);
+      const screech = Math.sin(t * 2 * Math.PI * (1480 + Math.sin(t * 9) * 190)) * 0.28;
+      return (screech + noise(i, 1) * 0.14) * env;
+    }, 11025, true)],
     loop: true,
     volume: 0,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 20, rolloffFactor: 1.3,
   });
 
-  // -------------------------------------------------------------------------
-  // Jumpscare sting plays once when the bench shadow appears or the player is caught.
-  // -------------------------------------------------------------------------
+  // Jumpscare sting on playerCaught
   const jumpscare = new Howl({
     src: [jumpscareAudioUrl],
     loop: false,
     volume: 0.95,
   });
 
-  // -------------------------------------------------------------------------
-  // Night ambience — detuned drone + wind bed + distant creaks.
-  // -------------------------------------------------------------------------
+  // Dark night ambience drone loop
   const ambience = new Howl({
-    src: [buildWavDataUri(6.0, (t, i) => {
-      const drift = makeDrift(0.12, 4.2)(t);
-      const lpWind = makeLP(0.04);
-      const lpRumble = makeLP(0.02);
-      // Detuned low drone (beating = unease)
-      const drone =
-        Math.sin(t * 2 * Math.PI * 47.5) * 0.32 +
-        Math.sin(t * 2 * Math.PI * 48.7 + drift * 0.5) * 0.28 +
-        Math.sin(t * 2 * Math.PI * 71.3 + drift) * 0.14;
-      // Wind bed with slow gusts
-      const gust = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.11 + drift * 1.3);
-      const wind = lpWind(i) * 0.5 * gust;
-      // Sub rumble
-      const rumble = lpRumble(i) * 0.35;
-      // Distant creak every ~4s
-      const creakPhase = (t % 4.3) / 4.3;
-      const creak = creakPhase < 0.08
-        ? Math.sin(t * 2 * Math.PI * 310) * Math.sin(creakPhase * Math.PI * 12.5) * 0.08
-        : 0;
-      return saturate(drone * 0.5 + wind + rumble + creak, 1.2) * 0.9;
-    })],
+    src: [buildWavDataUri(3.0, (t, i) => {
+      const drone = Math.sin(t * 2 * Math.PI * 48) * 0.32 + Math.sin(t * 2 * Math.PI * 72.5) * 0.18;
+      const wind = noise(i, 3) * 0.08 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.5));
+      return drone + wind;
+    }, 11025, true)],
     loop: true,
+    volume: 0.18,
+  });
+
+  // Soft, broadband rain bed with a closed-loop swell to avoid audible loop seams.
+  const rainAmbience = new Howl({
+    src: [buildWavDataUri(3.2, (t, i) => {
+      const wash = noise(i * 2.6, 17) * 0.16 + noise(i * 0.72, 29) * 0.1;
+      const patter = Math.sin(t * Math.PI * 2 * 73 + noise(i, 3) * 0.5) * 0.025;
+      return (wash + patter) * (0.82 + 0.18 * Math.sin(t * Math.PI * 2 * 0.37));
+    }, 11025, true)],
+    loop: true,
+    volume: 0.2,
+  });
+
+  const windAmbience = new Howl({
+    src: [buildWavDataUri(4.8, (t, i) => {
+      const gust = 0.4 + 0.6 * Math.pow(Math.max(0, Math.sin(t * Math.PI * 2 * 0.13)), 1.6);
+      return (noise(i * 0.42, 103) * 0.42 + noise(i * 1.4, 107) * 0.14) * gust;
+    }, 11025, true)],
+    loop: true,
+    volume: 0,
+  });
+
+  const insects = new Howl({
+    src: [buildWavDataUri(3.6, (t, i) => {
+      const cycle = (t % 0.34) / 0.34;
+      const envelope = Math.pow(Math.max(0, Math.sin(Math.PI * cycle)), 3);
+      const chirp = Math.sin(t * Math.PI * 2 * (2350 + 95 * Math.sin(t * 8)));
+      return chirp * envelope * 0.13 + noise(i * 2.1, 109) * envelope * 0.012;
+    }, 11025, true)],
+    loop: true,
+    volume: 0,
+  });
+
+  const playerBreathing = new Howl({
+    src: [buildWavDataUri(3.0, (t, i) => {
+      const phase = (t % 3.0) / 3.0;
+      const inhale = Math.exp(-Math.pow((phase - 0.22) / 0.14, 2));
+      const exhale = Math.exp(-Math.pow((phase - 0.68) / 0.2, 2));
+      const envelope = inhale * 0.72 + exhale;
+      return (noise(i * 0.74, 127) * 0.28 + noise(i * 1.9, 131) * 0.1) * envelope;
+    }, 11025, true)],
+    loop: true,
+    volume: 0,
+  });
+
+  const heartbeat = new Howl({
+    src: [buildWavDataUri(1.0, (t) => {
+      const beatA = Math.exp(-Math.pow((t - 0.08) / 0.028, 2));
+      const beatB = Math.exp(-Math.pow((t - 0.2) / 0.042, 2));
+      return (Math.sin(t * Math.PI * 2 * 48) * beatA + Math.sin(t * Math.PI * 2 * 38) * beatB * 0.72) * 0.42;
+    }, 11025, true)],
+    loop: true,
+    volume: 0,
+  });
+
+  const branchCreak = new Howl({
+    src: [buildWavDataUri(0.95, (t, i) => {
+      const bend = Math.sin(t * Math.PI * 2 * (490 - t * 245)) * 0.24;
+      const grain = noise(i * 0.7, 137) * 0.11;
+      const envelope = Math.pow(Math.sin(Math.PI * t / 0.95), 1.4);
+      return (bend + grain) * envelope;
+    })],
     volume: 0.22,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 42, rolloffFactor: 1.45,
   });
 
-  // -------------------------------------------------------------------------
-  // Evil hour sting — dissonant church bell + sub swell.
-  // -------------------------------------------------------------------------
+  const distantAnimal = new Howl({
+    src: [buildWavDataUri(1.9, (t, i) => {
+      const env = Math.pow(Math.max(0, Math.sin(Math.PI * t / 1.9)), 1.3);
+      const tone = Math.sin(t * Math.PI * 2 * (610 + 125 * Math.sin(t * 2.4)));
+      return (tone * 0.24 + noise(i * 1.7, 139) * 0.035) * env;
+    })],
+    volume: 0.18,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 58, rolloffFactor: 1.2,
+  });
+
+  const unexplainedNoise = new Howl({
+    src: [buildWavDataUri(2.7, (t, i) => {
+      const swell = Math.sin(Math.PI * Math.min(1, t / 2.7)) * Math.exp(-t * 0.22);
+      const metal = Math.sin(t * Math.PI * 2 * (125 + 16 * Math.sin(t * 2.1))) * 0.25;
+      return (metal + noise(i * 0.52, 149) * 0.22) * swell;
+    })],
+    volume: 0.16,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 48, rolloffFactor: 1.5,
+  });
+
+  const distantCry = new Howl({
+    src: [buildWavDataUri(3.5, (t, i) => {
+      const envelope = Math.sin(Math.PI * t / 3.5) * (0.72 + 0.28 * Math.sin(t * 5.2));
+      const wobble = 1 + 0.018 * Math.sin(t * 2 * Math.PI * 4.3);
+      const voice = Math.sin(t * Math.PI * 2 * (390 - 72 * t) * wobble) * 0.2 +
+        Math.sin(t * Math.PI * 2 * (590 - 108 * t) * wobble) * 0.08;
+      return (voice + noise(i * 0.8, 151) * 0.12) * envelope;
+    })],
+    volume: 0.14,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 50, rolloffFactor: 1.4,
+  });
+
+  const distantLaugh = new Howl({
+    src: [buildWavDataUri(2.25, (t, i) => {
+      const syllable = Math.max(0, Math.sin((t * 3.1 + 0.08) * Math.PI * 2));
+      const envelope = Math.pow(syllable, 2) * Math.exp(-t * 0.25);
+      const voice = Math.sin(t * Math.PI * 2 * (245 + 38 * Math.sin(t * 11))) * 0.2;
+      return (voice + noise(i * 1.3, 157) * 0.16) * envelope;
+    })],
+    volume: 0.12,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 42, rolloffFactor: 1.55,
+  });
+
+  const entityBreath = new Howl({
+    src: [buildWavDataUri(1.8, (t, i) => {
+      const envelope = Math.sin(Math.PI * t / 1.8);
+      return (noise(i * 0.44, 163) * 0.2 + noise(i * 1.5, 167) * 0.08) * envelope;
+    })],
+    volume: 0.12,
+     panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 18, rolloffFactor: 1.8,
+  });
+
+  const distantThunder = new Howl({
+    src: [buildWavDataUri(4.2, (t, i) => {
+      const fade = (1 - Math.exp(-t * 4.5)) * Math.exp(-t * 0.62);
+      const rumble = noise(i * 0.52, 41) * 0.52 + Math.sin(t * Math.PI * 2 * (34 + 5 * Math.sin(t * 1.7))) * 0.34;
+      const distantCrack = noise(i * 2.2, 53) * Math.exp(-t * 2.7) * 0.12;
+      return (rumble + distantCrack) * fade * 0.48;
+    })],
+    volume: 0.28,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 48, rolloffFactor: 1.35,
+  });
+
+  const waterDrip = new Howl({
+    src: [buildWavDataUri(0.38, (t, i) => {
+      const pitch = 920 - t * 1580;
+      const envelope = Math.exp(-t * 12) * Math.min(1, t * 90);
+      return (Math.sin(t * Math.PI * 2 * pitch) * 0.64 + noise(i * 1.8, 61) * 0.14) * envelope;
+    })],
+    volume: 0.09,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 48, rolloffFactor: 1.35,
+  });
+
+  const puddleSplash = new Howl({
+    src: [buildWavDataUri(0.24, (t, i) => {
+      const envelope = Math.exp(-t * 17) * Math.min(1, t * 100);
+      const plop = Math.sin(t * Math.PI * 2 * (210 - t * 500)) * 0.38;
+      return (plop + noise(i * 1.5, 79) * 0.28) * envelope;
+    })],
+    volume: 0.13,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 48, rolloffFactor: 1.35,
+  });
+
+  // Evil hour sting at 3:00 a.m.
   const evilHourSting = new Howl({
-    src: [buildWavDataUri(2.2, (t) => {
-      // Bell partials (inharmonic, not a musical major/minor)
-      const bell = inharmonic(t, 98, [0.5, 1, 1.2, 1.5, 2, 2.66, 3.01, 4.17]);
-      const envBell = Math.exp(-t * 1.1);
-      // Sub swell underneath
-      const sub = Math.sin(t * 2 * Math.PI * 36) * Math.exp(-t * 0.8) * 0.7;
-      // Metallic shimmer
-      const shimmer = Math.sin(t * 2 * Math.PI * 1234) * Math.exp(-t * 3.5) * 0.08;
-      return saturate(bell * envBell * 0.7 + sub + shimmer, 1.5) * 0.85;
+    src: [buildWavDataUri(1.6, (t) => {
+      const bell = Math.sin(t * 2 * Math.PI * 110) * Math.exp(-t * 1.6) + Math.sin(t * 2 * Math.PI * 155.6) * Math.exp(-t * 2.2);
+      return bell * 0.55;
     })],
-    volume: 0.85,
+    volume: 0.8,
   });
 
-  // -------------------------------------------------------------------------
-  // Carousel music-box — detuned, warbling, wrong.
-  // -------------------------------------------------------------------------
+  // Carousel haunting music-box loop (masks player footstep noise)
   const carouselMusic = new Howl({
-    src: [buildWavDataUri(4.8, (t) => {
-      const drift = makeDrift(0.4, 9.1)(t);
-      // Minor-key, slightly detuned notes (A minor-ish, flattened)
-      const notes = [392, 466.16, 523.25, 466.16, 392, 349.23, 311.13, 349.23];
-      const noteLen = 0.6;
-      const idx = Math.floor(t / noteLen) % notes.length;
-      const localT = t % noteLen;
-      // Slight detune via drift — makes it sound broken
-      const f = notes[idx] * (1 + drift * 0.006);
-      // Music-box tine: fundamental + inharmonic 2nd partial
-      const tine =
-        Math.sin(t * 2 * Math.PI * f) * Math.exp(-localT * 7) +
-        Math.sin(t * 2 * Math.PI * f * 2.76) * Math.exp(-localT * 14) * 0.35;
-      // Wobble from warped mechanism
-      const wobble = 1 + 0.15 * Math.sin(t * 2 * Math.PI * 1.7 + drift * 3);
-      return saturate(tine * wobble * 0.5, 1.2);
-    })],
+    src: [buildWavDataUri(2.4, (t) => {
+      const notes = [392, 466, 523, 466, 392, 349, 311, 349];
+      const idx = Math.floor((t / 2.4) * notes.length) % notes.length;
+      const localT = (t % 0.3);
+      return Math.sin(t * 2 * Math.PI * notes[idx]) * Math.exp(-localT * 6.5) * 0.45;
+    }, 11025, true)],
     loop: true,
     volume: 0,
   });
 
-  // -------------------------------------------------------------------------
-  // Toy train — chugging rumble with metallic clatter.
-  // -------------------------------------------------------------------------
+  // Toy train rumble loop
   const trainRumble = new Howl({
-    src: [buildWavDataUri(1.6, (t, i) => {
-      const lp = makeLP(0.08);
-      const chugPhase = (t * 3.3) % 1;
-      const chug = Math.exp(-chugPhase * 6) * 0.9 + 0.1;
-      // Low engine rumble
-      const engine = Math.sin(t * 2 * Math.PI * 58 + Math.sin(t * 9) * 4) * 0.5;
-      // Wheel clatter
-      const clatter = lp(i) * 0.4 * chug;
-      // Rail screech
-      const screech = Math.sin(t * 2 * Math.PI * 1870 + Math.sin(t * 23) * 40) * 0.06 * chug;
-      return saturate((engine + clatter + screech) * chug, 1.3) * 0.6;
-    })],
+    src: [buildWavDataUri(0.9, (t, i) => {
+      const chug = 0.45 + 0.55 * Math.abs(Math.sin(t * 2 * Math.PI * 3.3));
+      return (Math.sin(t * 2 * Math.PI * 82) * 0.45 + noise(i, 4) * 0.25) * chug;
+    }, 11025, true)],
     loop: true,
     volume: 0,
   });
 
-  // -------------------------------------------------------------------------
-  // Swing chain creak — rusty hinge.
-  // -------------------------------------------------------------------------
+  // Metallic swing chain creak
   const swingCreak = new Howl({
-    src: [buildWavDataUri(0.75, (t, i) => {
-      // Stick-slip friction: pitch sweeps down as the hinge binds
-      const pitch = 820 - t * 480 + Math.sin(t * 22) * 45;
-      const lp = makeLP(0.35);
-      const metal = Math.sin(t * 2 * Math.PI * pitch) * 0.4
-        + Math.sin(t * 2 * Math.PI * pitch * 1.5) * 0.15;
-      const friction = lp(i) * 0.25;
-      const env = Math.sin((Math.PI * t) / 0.75);
-      return saturate((metal + friction) * env, 1.4) * 0.5;
+    src: [buildWavDataUri(0.55, (t, i) => {
+      const pitch = 780 - t * 320 + Math.sin(t * 18) * 35;
+      return (Math.sin(t * 2 * Math.PI * pitch) * 0.45 + noise(i, 5) * 0.1) * Math.sin((Math.PI * t) / 0.55);
     })],
     volume: 0.45,
+    panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 38, rolloffFactor: 1.35,
   });
-
-  const backgroundMusic = new Howl({
-    src: [backgroundMusicUrl],
-    loop: true,
-    volume: 0.32,
-  });
-
-  // -------------------------------------------------------------------------
-  // Wiring
-  // -------------------------------------------------------------------------
 
   let started = false;
-  let movementMode: 'idle' | 'crouch' | 'walk' | 'run' = 'idle';
+  let muted = false;
+  let reverbConnected = false;
   let evilHour = false;
   let lastLevels: EnemyAudioLevels = computeEnemyAudioLevels(999, false);
+  let thunderTimer = 28 + Math.random() * 32;
+  let dripTimer = 4 + Math.random() * 8;
+  let branchTimer = 8 + Math.random() * 18;
+  let animalTimer = 38 + Math.random() * 48;
+  let unexplainedTimer = 52 + Math.random() * 65;
+  let whisperTimer = 24 + Math.random() * 28;
+  let closeStepTimer = 16 + Math.random() * 24;
+  let silenceTimer = 48 + Math.random() * 65;
+  let silenceRemaining = 0;
+  let voiceBusyUntil = 0;
+  let lastEnemyDistance = 999;
+  let lastEnemyPosition: Vec3 = { x: 0, y: 0, z: 0 };
+  let previousEnemyState = 'patrol';
+  let listenerPosition: Vec3 = { x: 0, y: 0, z: 0 };
+  let listenerForward: Vec3 = { x: 0, y: 0, z: -1 };
+  let currentFrame: AudioFrameState | undefined;
+  const phrases = [
+    'I can see you...', 'Why are you hiding?', 'Do not leave me...',
+    'Come closer...', 'I know you are here...', 'You came back...', 'Do not turn around...',
+  ];
+  let availableVoices: SpeechSynthesisVoice[] = [];
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    availableVoices = window.speechSynthesis.getVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      availableVoices = window.speechSynthesis.getVoices();
+    });
+  }
+
+  const voiceFiles = [
+    '/audio/entity/whisper_01.ogg', '/audio/entity/whisper_02.ogg',
+    '/audio/entity/whisper_03.ogg', '/audio/entity/whisper_04.ogg',
+    '/audio/entity/whisper_05.ogg', '/audio/entity/whisper_06.ogg',
+    '/audio/entity/whisper_07.ogg', '/audio/entity/crying_distant.ogg',
+    '/audio/entity/laughter_distorted.ogg', '/audio/entity/entity_breathing.ogg',
+    '/audio/entity/scream_chase.ogg',
+  ];
+  const voiceAssets = new Map<string, Howl>();
+  let voiceLoadStarted = false;
+  async function loadVoiceAssets(): Promise<void> {
+    if (voiceLoadStarted || typeof fetch === 'undefined') return;
+    voiceLoadStarted = true;
+    await Promise.all(voiceFiles.map(async path => {
+      try {
+        const response = await fetch(path, { method: 'HEAD' });
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/')) return;
+        voiceAssets.set(path.split('/').pop()!, new Howl({
+          src: [path], volume: 0,
+           panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1, maxDistance: 48, rolloffFactor: 1.4,
+        }));
+      } catch { /* optional recorded voice pack */ }
+    }));
+  }
+
+  function playAt(sound: Howl, position: Vec3, volume: number, rate = 1): void {
+    sound.rate(rate);
+    const id = sound.play();
+    sound.volume(volume, id);
+    sound.pos(position.x, position.y, position.z, id);
+  }
+
+  function nearbyPoint(minDistance: number, maxDistance: number, behind = false): Vec3 {
+    const angle = Math.random() * Math.PI * 2;
+    const forwardX = listenerForward.x, forwardZ = listenerForward.z;
+    const rightX = -forwardZ, rightZ = forwardX;
+    const distance = minDistance + Math.random() * (maxDistance - minDistance);
+    const side = behind ? (Math.random() < 0.5 ? -0.38 : 0.38) : Math.sin(angle);
+    const along = behind ? -0.94 : Math.cos(angle);
+    const length = Math.hypot(forwardX, forwardZ) || 1;
+    return {
+      x: listenerPosition.x + (forwardX / length * along + rightX * side) * distance,
+      y: listenerPosition.y * 0.38,
+      z: listenerPosition.z + (forwardZ / length * along + rightZ * side) * distance,
+    };
+  }
+
+  function speakWhisper(text: string, position: Vec3, distance: number): void {
+    if (muted) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now < voiceBusyUntil) return;
+    const recorded = voiceAssets.get('whisper_0' + (1 + Math.floor(Math.random() * 7)) + '.ogg');
+    if (recorded) {
+      playAt(recorded, position, Math.max(0.025, 0.24 / (1 + distance * 0.13)), 0.82 + Math.random() * 0.12);
+      voiceBusyUntil = now + 4200;
+      return;
+    }
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || availableVoices.length === 0) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const femaleVoice = availableVoices.find(voice => /female|zira|samantha|hazel|susan|karen|victoria|ava|salli|joanna/i.test(voice.name));
+    utterance.voice = femaleVoice ?? availableVoices.find(voice => /^en/i.test(voice.lang)) ?? availableVoices[0];
+    utterance.lang = utterance.voice.lang || 'en-US';
+    utterance.rate = 0.68 + Math.random() * 0.1;
+    utterance.pitch = 0.52 + Math.random() * 0.15;
+    utterance.volume = Math.max(0.08, Math.min(0.46, 0.42 / (1 + distance * 0.12)));
+    window.speechSynthesis.speak(utterance);
+    voiceBusyUntil = now + Math.max(2600, text.length * 102);
+  }
+
+  function speakScream(position: Vec3, distance: number): void {
+    if (muted) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now < voiceBusyUntil) return;
+    const recorded = voiceAssets.get('scream_chase.ogg');
+    if (recorded) {
+      playAt(recorded, position, 0.34 / (1 + distance * 0.08), 0.9 + Math.random() * 0.14);
+      voiceBusyUntil = now + 3600;
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && availableVoices.length > 0) {
+      const utterance = new SpeechSynthesisUtterance('Aah!');
+      utterance.voice = availableVoices.find(voice => /female|zira|samantha|hazel|susan|karen|victoria|ava|salli|joanna/i.test(voice.name)) ?? availableVoices[0];
+      utterance.rate = 1.08;
+      utterance.pitch = 1.3;
+      utterance.volume = 0.55;
+      window.speechSynthesis.speak(utterance);
+    } else {
+      playAt(voiceAssets.get('scream_chase.ogg') ?? distantCry, position, 0.3 / (1 + distance * 0.08), 1.22 + Math.random() * 0.16);
+    }
+    voiceBusyUntil = now + 3000;
+  }
+
+  function connectParkReverb(): void {
+    if (reverbConnected || !Howler.ctx || !Howler.masterGain) return;
+    try {
+      const context = Howler.ctx;
+      const master = Howler.masterGain;
+      const dry = context.createGain();
+      const wet = context.createGain();
+      const convolver = context.createConvolver();
+      const length = Math.floor(context.sampleRate * 1.15);
+      const impulse = context.createBuffer(2, length, context.sampleRate);
+      for (let channel = 0; channel < 2; channel += 1) {
+        const data = impulse.getChannelData(channel);
+        for (let i = 0; i < length; i += 1) {
+          const t = i / length;
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.2) * 0.28;
+        }
+      }
+      convolver.buffer = impulse;
+      convolver.normalize = true;
+      dry.gain.value = 0.92;
+      wet.gain.value = 0.075;
+      master.disconnect();
+      master.connect(dry);
+      dry.connect(context.destination);
+      master.connect(convolver);
+      convolver.connect(wet);
+      wet.connect(context.destination);
+      reverbConnected = true;
+    } catch (error) {
+      console.warn('Park reverb unavailable; continuing with dry positional audio', error);
+    }
+  }
 
   function ensureStarted(): void {
     if (started) return;
     started = true;
+    connectParkReverb();
     backgroundMusic.play();
     ambience.play();
+    rainAmbience.play();
+    windAmbience.play();
+    insects.play();
+    playerBreathing.play();
+    heartbeat.play();
     nailScrape.play();
     carouselMusic.play();
     trainRumble.play();
     if (movementMode === 'walk') walkLoop.play();
     else if (movementMode === 'run') runLoop.play();
+    void loadVoiceAssets();
   }
 
   function setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void {
@@ -410,20 +598,23 @@ export function createAudio(): GameAudio {
     window.addEventListener('keydown', unlock, { once: true });
   }
 
-  // Crouch scuffs are brief; walk/run sounds are continuous movement loops.
-  on('playerNoise', ({ loudness }) => {
-    if (!started) return;
-    if (loudness <= 0.15) stepCrouch.play();
+  on('playerStep', ({ position, mode }) => {
+    if (started) footsteps.play(position, mode, listenerPosition, listenerForward);
   });
 
+  on('waterSplash', ({ position, source }) => {
+    if (!started) return;
+    playAt(puddleSplash, position, source === 'player' ? 0.15 : 0.09, 0.9 + Math.random() * 0.2);
+  });
+
+  // Jumpscare sting on catch.
   function playJumpscare(): void {
     ensureStarted();
-    ambience.volume(0.06);
+    ambience.volume(0.08);
     nailScrape.volume(0);
     jumpscare.stop();
     jumpscare.play();
   }
-
   on('playerCaught', playJumpscare);
 
   // Ambient shift & ominous sting at evil hour (3:00 a.m.).
@@ -433,8 +624,8 @@ export function createAudio(): GameAudio {
     if (evilHour && !wasEvil) {
       ensureStarted();
       evilHourSting.play();
-      ambience.volume(0.42);
-      ambience.rate(0.82);
+      ambience.volume(0.38);
+      ambience.rate(0.88);
     } else if (!evilHour) {
       ambience.volume(0.18 + hour * 0.04);
     }
@@ -444,21 +635,110 @@ export function createAudio(): GameAudio {
   onEnemyProximity((p: EnemyProximityPayload) => {
     const levels = computeEnemyAudioLevels(p.distance, p.isEvilHour);
     lastLevels = levels;
-    if (!started) return;
-    nailScrape.volume(levels.nailScrapeVolume);
-    // Slight rate wobble on the scrape loop when very close = extra dread
-    if (levels.nailScrapeVolume > 0.5) {
-      nailScrape.rate(0.94 + Math.sin(Date.now() * 0.0013) * 0.04);
+    lastEnemyDistance = p.distance;
+    lastEnemyPosition = p.position;
+    nailScrape.volume(levels.nailScrapeVolume * (p.state === 'chase' ? 0.75 : 1));
+    nailScrape.pos(p.position.x, p.position.y, p.position.z);
+    if (!started) { previousEnemyState = p.state; return; }
+    // Irregular footfall gaps are intentional; the entity can stop without warning.
+    if (p.stepped && levels.enemyStepVolume > 0.025 && Math.random() > (p.state === 'chase' ? 0.08 : 0.18)) {
+      const surface = Math.abs(p.position.x) < 2.2 || Math.abs(p.position.z) < 2.2 ? 'stone'
+        : CONFIG.houses.some(h => Math.abs(p.position.x - h.x) < h.w / 2 && Math.abs(p.position.z - h.z) < h.d / 2) ? 'wood' : 'grass';
+      const footfall = surface === 'stone' ? enemyStep : surface === 'wood' ? enemyStepWood : enemyStepGrass;
+      playAt(footfall, p.position, levels.enemyStepVolume * (surface === 'wood' ? 0.52 : 0.62), surface === 'wood' ? 0.68 + Math.random() * 0.12 : 0.78 + Math.random() * 0.14);
     }
-    if (p.stepped && levels.enemyStepVolume > 0.03) {
-      enemyStep.volume(levels.enemyStepVolume);
-      enemyStep.play();
+    if (p.state === 'chase' && previousEnemyState !== 'chase' && Math.random() < 0.09 && p.distance < 13) {
+      const scream = voiceAssets.get('scream_chase.ogg');
+      if (scream) playAt(scream, p.position, 0.26, 0.9);
+      else speakScream(p.position, p.distance);
     }
+    previousEnemyState = p.state;
   });
 
   return {
-    update(ridesState: RideAudioState): void {
+    update(ridesState: RideAudioState, dt = 1 / 60, frame?: AudioFrameState): void {
       if (!started) return;
+      if (frame) {
+        currentFrame = frame;
+        listenerPosition = frame.position;
+        listenerForward = frame.forward;
+        Howler.pos(frame.position.x, frame.position.y, frame.position.z);
+        Howler.orientation(frame.forward.x, frame.forward.y, frame.forward.z, 0, 1, 0);
+      }
+      const danger = Math.max(0, Math.min(1, 1 - lastEnemyDistance / 17));
+      windAmbience.volume(silenceRemaining > 0 ? 0.009 : 0.055 + danger * 0.018);
+      insects.volume(silenceRemaining > 0 ? 0.004 : 0.028);
+      const breathVolume = currentFrame?.hidden ? 0.008
+        : currentFrame?.crouching ? 0.018
+        : currentFrame?.running ? 0.115
+        : 0.042 + danger * 0.025;
+      playerBreathing.volume(breathVolume);
+      heartbeat.volume(danger > 0.12 ? danger * 0.12 : 0);
+
+      thunderTimer -= dt;
+      dripTimer -= dt;
+      if (thunderTimer <= 0) {
+        playAt(distantThunder, nearbyPoint(42, 70), 0.18 + Math.random() * 0.12, 0.85 + Math.random() * 0.2);
+        thunderTimer = 42 + Math.random() * 68;
+      }
+      if (dripTimer <= 0) {
+        const position = nearbyPoint(3, 10);
+        playAt(waterDrip, position, 0.07 + Math.random() * 0.035, 0.88 + Math.random() * 0.24);
+        dripTimer = 8 + Math.random() * 15;
+      }
+
+      branchTimer -= dt;
+      if (branchTimer <= 0) {
+        playAt(branchCreak, nearbyPoint(8, 20), 0.12 + Math.random() * 0.1, 0.82 + Math.random() * 0.34);
+        branchTimer = 14 + Math.random() * 28;
+      }
+      animalTimer -= dt;
+      if (animalTimer <= 0) {
+        playAt(distantAnimal, nearbyPoint(24, 46), 0.11 + Math.random() * 0.08, 0.84 + Math.random() * 0.28);
+        animalTimer = 48 + Math.random() * 92;
+      }
+      unexplainedTimer -= dt;
+      if (unexplainedTimer <= 0) {
+        const position = nearbyPoint(15, 36, Math.random() < 0.45);
+        const sound = Math.random() < 0.5 ? (voiceAssets.get('crying_distant.ogg') ?? distantCry) : unexplainedNoise;
+        playAt(sound, position, 0.08 + Math.random() * 0.075, 0.78 + Math.random() * 0.32);
+        unexplainedTimer = 55 + Math.random() * 110;
+      }
+      whisperTimer -= dt;
+      if (whisperTimer <= 0) {
+        if (lastEnemyDistance < 34 && lastEnemyDistance > 5) {
+          speakWhisper(phrases[Math.floor(Math.random() * phrases.length)], lastEnemyPosition, lastEnemyDistance);
+          if (Math.random() < 0.22) playAt(voiceAssets.get('entity_breathing.ogg') ?? entityBreath, lastEnemyPosition, 0.1, 0.88 + Math.random() * 0.18);
+        } else if (Math.random() < 0.28) {
+          playAt(voiceAssets.get('laughter_distorted.ogg') ?? distantLaugh, nearbyPoint(12, 30, Math.random() < 0.6), 0.08 + Math.random() * 0.05, 0.72 + Math.random() * 0.3);
+        }
+        whisperTimer = 26 + Math.random() * 48;
+      }
+      closeStepTimer -= dt;
+      if (closeStepTimer <= 0) {
+        if (lastEnemyDistance > 12 && currentFrame && !currentFrame.hidden) {
+          playAt(enemyStepGrass, nearbyPoint(1.4, 2.8, true), 0.14 + Math.random() * 0.05, 0.72 + Math.random() * 0.2);
+        }
+        closeStepTimer = 24 + Math.random() * 36;
+      }
+
+      silenceTimer -= dt;
+      if (silenceTimer <= 0 && silenceRemaining <= 0) {
+        silenceRemaining = 1.6 + Math.random() * 2.8;
+        ambience.volume(0.025);
+        rainAmbience.volume(0.035);
+        silenceTimer = 58 + Math.random() * 100;
+      }
+      if (silenceRemaining > 0) {
+        silenceRemaining = Math.max(0, silenceRemaining - dt);
+        if (silenceRemaining === 0) {
+          ambience.volume(evilHour ? 0.38 : 0.18);
+          rainAmbience.volume(0.2);
+        }
+      }
+      if (currentFrame?.running && danger > 0.42 && Math.random() < dt * 0.08) {
+        playAt(voiceAssets.get('crying_distant.ogg') ?? distantCry, nearbyPoint(7, 18, true), 0.09, 0.88 + Math.random() * 0.16);
+      }
       const carouselVol = ridesState.carouselActive
         ? Math.max(0, Math.min(0.65, ridesState.carouselProximity * 0.65))
         : 0;
@@ -470,13 +750,15 @@ export function createAudio(): GameAudio {
 
     playSwingCreak(): void {
       if (!started) return;
-      swingCreak.play();
+      playAt(swingCreak, nearbyPoint(9, 22), 0.22, 0.82 + Math.random() * 0.32);
     },
 
     playJumpscare,
 
-    setMuted(muted: boolean): void {
-      Howler.mute(muted);
+    setMuted(value: boolean): void {
+      muted = value;
+      Howler.mute(value);
+      if (value && typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     },
 
     isEvilHour(): boolean {

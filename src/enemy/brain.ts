@@ -14,6 +14,7 @@ export interface EnemyProximityPayload {
   speed: number;
   isEvilHour: boolean;
   stepped: boolean;
+  position: Vec3;
 }
 
 const proximityListeners = new Set<(payload: EnemyProximityPayload) => void>();
@@ -95,6 +96,12 @@ export class EnemyBrain {
   private repathTimer = 0;
   private stepTimer = 0;
   private currentSpeed: number = ENEMY_BRAIN_CONFIG.patrolSpeed;
+  private movementMoodTimer = 2.5;
+  private movementSurge = 0;
+  private attentionPause = 0;
+  private stareTimer = 9;
+  private silentMoodTimer = 12;
+  private silentApproach = 0;
 
   constructor(options: EnemyBrainOptions) {
     this.senses = options.senses;
@@ -149,6 +156,10 @@ export class EnemyBrain {
     this.loseSightTimer = 0;
     this.searchTimer = 0;
     this.repathTimer = 0;
+    this.attentionPause = 0;
+    this.stareTimer = 8 + Math.random() * 8;
+    this.silentApproach = 0;
+    this.silentMoodTimer = 10 + Math.random() * 12;
     this.lastKnownPosition = null;
     this.lastSense = null;
     this.senses.reset();
@@ -160,6 +171,18 @@ export class EnemyBrain {
 
   update(dt: number, player: PlayerState): void {
     if (dt <= 0 || this.caught) return;
+    this.movementMoodTimer -= dt;
+    if (this.movementMoodTimer <= 0) {
+      this.movementSurge = Math.random() < (this.state === 'chase' ? 0.68 : 0.38) ? 0.35 + Math.random() * 0.85 : 0;
+      this.movementMoodTimer = 1.8 + Math.random() * 5.5;
+    }
+    this.movementSurge = Math.max(0, this.movementSurge - dt);
+    this.silentMoodTimer -= dt;
+    if (this.silentMoodTimer <= 0) {
+      this.silentApproach = 2.5 + Math.random() * 4.5;
+      this.silentMoodTimer = 18 + Math.random() * 22;
+    }
+    this.silentApproach = Math.max(0, this.silentApproach - dt);
 
     const pos = this.movement.getPosition();
     const yaw = this.movement.getYaw();
@@ -184,14 +207,28 @@ export class EnemyBrain {
       this.senses.consumeNoise();
       if (this.state !== 'chase') {
         this.transitionTo('chase', 'spotted player', player.position);
+        this.attentionPause = 0.78 + Math.random() * 0.42;
       }
     }
 
-    switch (this.state) {
-      case 'patrol': this.updatePatrol(dt, sense); break;
-      case 'investigate': this.updateInvestigate(dt, sense); break;
-      case 'search': this.updateSearch(dt, sense); break;
-      case 'chase': this.updateChase(dt, player, sense); break;
+    if (this.state === 'chase' && sense.canSeePlayer && this.attentionPause <= 0) {
+      this.stareTimer -= dt;
+      if (this.stareTimer <= 0) {
+        this.attentionPause = 1.1 + Math.random() * 1.7;
+        this.stareTimer = 9 + Math.random() * 14;
+      }
+    }
+
+    if (this.attentionPause > 0) {
+      this.attentionPause = Math.max(0, this.attentionPause - dt);
+      this.currentSpeed = 0;
+    } else {
+      switch (this.state) {
+        case 'patrol': this.updatePatrol(dt, sense); break;
+        case 'investigate': this.updateInvestigate(dt, sense); break;
+        case 'search': this.updateSearch(dt, sense); break;
+        case 'chase': this.updateChase(dt, player, sense); break;
+      }
     }
 
     // Emit enemy proximity & rhythmic footstep cue for audio.
@@ -202,7 +239,7 @@ export class EnemyBrain {
       if (this.currentSpeed > 0.2 && !this.movement.isTraversingTunnel()) {
         this.stepTimer -= dt;
         if (this.stepTimer <= 0) {
-          stepped = true;
+          stepped = this.silentApproach <= 0;
           this.stepTimer = this.state === 'chase' ? 0.34 : this.state === 'investigate' ? 0.5 : 0.72;
         }
       }
@@ -212,6 +249,7 @@ export class EnemyBrain {
         speed: this.currentSpeed,
         isEvilHour: this.isEvilHour,
         stepped,
+        position: updatedPos,
       };
       for (const fn of proximityListeners) fn(payload);
     }
@@ -332,7 +370,9 @@ export class EnemyBrain {
       : state === 'investigate' ? ENEMY_BRAIN_CONFIG.investigateSpeed
       : state === 'search' ? ENEMY_BRAIN_CONFIG.searchSpeed
       : ENEMY_BRAIN_CONFIG.chaseSpeed;
-    return this.isEvilHour ? base * ENEMY_BRAIN_CONFIG.evilHourSpeedMultiplier : base;
+    const hourScale = this.isEvilHour ? ENEMY_BRAIN_CONFIG.evilHourSpeedMultiplier : 1;
+    const surgeScale = this.movementSurge > 0 ? (state === 'chase' ? 2.05 : 1.75) : 1;
+    return base * hourScale * surgeScale;
   }
 }
 
@@ -342,19 +382,137 @@ export class EnemyBrain {
  */
 export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   const g = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: 0x262b26, roughness: 0.7 });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x4fd1ff });
-  const part = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
-    const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.castShadow = true; g.add(p); return p;
-  };
-  part(new THREE.CapsuleGeometry(0.35, 0.9, 6, 12), skin, 0, 1, 0).rotation.x = 0.35;
-  part(new THREE.SphereGeometry(0.26, 16, 12), skin, 0, 1.75, 0.35);
-  for (const s of [-1, 1]) {
-    part(new THREE.SphereGeometry(0.045, 8, 8), eyeMat, s * 0.1, 1.8, 0.58);
-    part(new THREE.CylinderGeometry(0.07, 0.04, 1, 8), skin, s * 0.45, 0.9, 0.3).rotation.x = -0.5;
-    part(new THREE.ConeGeometry(0.05, 0.3, 6), skin, s * 0.45, 0.4, 0.6).rotation.x = 2.4;
+  // Fine procedural surface variation keeps the close silhouette from reading as clean toy plastic.
+  const skinCanvas = document.createElement('canvas'); skinCanvas.width = 256; skinCanvas.height = 256;
+  const skinCtx = skinCanvas.getContext('2d')!; skinCtx.fillStyle = '#b8b0a7'; skinCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1800; i += 1) {
+    const shade = Math.random() < 0.53 ? 32 : -26;
+    skinCtx.fillStyle = `rgba(${shade > 0 ? '72,48,51' : '235,227,211'},${0.025 + Math.random() * 0.09})`;
+    skinCtx.beginPath(); skinCtx.ellipse(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 7, 1 + Math.random() * 4, Math.random() * Math.PI, 0, Math.PI * 2); skinCtx.fill();
   }
+  const skinTexture = new THREE.CanvasTexture(skinCanvas); skinTexture.colorSpace = THREE.SRGBColorSpace;
+  const skinDetailCanvas = document.createElement('canvas'); skinDetailCanvas.width = skinDetailCanvas.height = 256;
+  const skinDetailCtx = skinDetailCanvas.getContext('2d')!; skinDetailCtx.fillStyle = '#b8b8b8'; skinDetailCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1200; i += 1) {
+    const value = 105 + Math.random() * 105;
+    skinDetailCtx.fillStyle = `rgba(${value},${value},${value},${0.06 + Math.random() * 0.12})`;
+    skinDetailCtx.beginPath(); skinDetailCtx.ellipse(Math.random() * 256, Math.random() * 256, 0.5 + Math.random() * 2.8, 0.5 + Math.random() * 2.2, Math.random() * Math.PI, 0, Math.PI * 2); skinDetailCtx.fill();
+  }
+  const skinDetail = new THREE.CanvasTexture(skinDetailCanvas);
+  skinDetail.colorSpace = THREE.NoColorSpace;
+  const clothCanvas = document.createElement('canvas'); clothCanvas.width = 128; clothCanvas.height = 256;
+  const clothCtx = clothCanvas.getContext('2d')!; clothCtx.fillStyle = '#101114'; clothCtx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 30; i += 1) { clothCtx.strokeStyle = `rgba(120,118,114,${0.025 + Math.random() * 0.06})`; clothCtx.lineWidth = 1 + Math.random() * 3; clothCtx.beginPath(); clothCtx.moveTo(Math.random() * 128, 0); clothCtx.bezierCurveTo(Math.random() * 128, 70, Math.random() * 128, 170, Math.random() * 128, 256); clothCtx.stroke(); }
+  for (let i = 0; i < 70; i += 1) {
+    clothCtx.fillStyle = `rgba(${i % 3 === 0 ? '0,0,0' : '105,101,98'},${0.08 + Math.random() * 0.12})`;
+    clothCtx.beginPath(); clothCtx.ellipse(Math.random() * 128, Math.random() * 256, 1 + Math.random() * 5, 1 + Math.random() * 13, Math.random() * 0.4, 0, Math.PI * 2); clothCtx.fill();
+  }
+  const clothTexture = new THREE.CanvasTexture(clothCanvas); clothTexture.colorSpace = THREE.SRGBColorSpace;
+  const clothDetailCanvas = document.createElement('canvas'); clothDetailCanvas.width = 128; clothDetailCanvas.height = 256;
+  const clothDetailCtx = clothDetailCanvas.getContext('2d')!; clothDetailCtx.fillStyle = '#d8d8d8'; clothDetailCtx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 55; i += 1) {
+    const shade = 100 + Math.random() * 110;
+    clothDetailCtx.strokeStyle = `rgba(${shade},${shade},${shade},${0.12 + Math.random() * 0.22})`;
+    clothDetailCtx.lineWidth = 1 + Math.random() * 2.8; clothDetailCtx.beginPath();
+    const x = Math.random() * 128; clothDetailCtx.moveTo(x, 0); clothDetailCtx.bezierCurveTo(x + 8, 80, x - 7, 170, x + (Math.random() - 0.5) * 18, 256); clothDetailCtx.stroke();
+  }
+  const clothDetail = new THREE.CanvasTexture(clothDetailCanvas); clothDetail.colorSpace = THREE.NoColorSpace;
+  const hairCanvas = document.createElement('canvas'); hairCanvas.width = 128; hairCanvas.height = 256;
+  const hairCtx = hairCanvas.getContext('2d')!; hairCtx.fillStyle = '#08090c'; hairCtx.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 48; i += 1) {
+    const tone = 16 + Math.random() * 28; hairCtx.strokeStyle = `rgba(${tone},${tone},${tone + 3},${0.12 + Math.random() * 0.28})`;
+    hairCtx.lineWidth = 0.5 + Math.random() * 1.8; hairCtx.beginPath(); const x = Math.random() * 128;
+    hairCtx.moveTo(x, 0); hairCtx.bezierCurveTo(x - 9, 85, x + 8, 170, x + (Math.random() - 0.5) * 15, 256); hairCtx.stroke();
+  }
+  const hairTexture = new THREE.CanvasTexture(hairCanvas); hairTexture.colorSpace = THREE.SRGBColorSpace;
+  const skin = new THREE.MeshPhysicalMaterial({ color: 0xd0c7bd, map: skinTexture, bumpMap: skinDetail, bumpScale: 0.024, roughnessMap: skinDetail, roughness: 0.82, metalness: 0, clearcoat: 0.14, clearcoatRoughness: 0.36, emissive: 0x101114, emissiveIntensity: 0.24 });
+  const bruise = new THREE.MeshStandardMaterial({ color: 0x46383a, roughness: 1 });
+  const dress = new THREE.MeshPhysicalMaterial({ color: 0xaaa9ad, map: clothTexture, bumpMap: clothDetail, bumpScale: 0.052, roughnessMap: clothDetail, roughness: 0.8, clearcoat: 0.22, clearcoatRoughness: 0.3 });
+  const hair = new THREE.MeshPhysicalMaterial({ color: 0x111216, map: hairTexture, roughness: 0.74, metalness: 0, clearcoat: 0.1, clearcoatRoughness: 0.44 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.62, emissive: 0x120404, emissiveIntensity: 0.2 });
+  const root = new THREE.Group(); g.add(root);
+  const torso = new THREE.Group(); torso.position.y = 1.28; root.add(torso);
+  const part = (parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
+    const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.castShadow = true; p.receiveShadow = true; parent.add(p); return p;
+  };
+  // Continuous flared gown and shoulder mass give her a human outline instead of stacked primitives.
+  const gownProfile = [new THREE.Vector2(0.52, 0), new THREE.Vector2(0.49, 0.08), new THREE.Vector2(0.42, 0.22), new THREE.Vector2(0.34, 0.48), new THREE.Vector2(0.29, 0.76), new THREE.Vector2(0.3, 0.98), new THREE.Vector2(0.2, 1.12), new THREE.Vector2(0.16, 1.18)];
+  const gown = part(root, new THREE.LatheGeometry(gownProfile, 40), dress, 0, 0.02, 0);
+  gown.scale.z = 0.72;
+  part(torso, new THREE.SphereGeometry(0.3, 24, 18), dress, 0, 0.02, 0).scale.set(1.22, 1.05, 0.82);
+  // Soft shoulder-to-throat transition; keep the neck short and broad enough to read as human.
+  part(torso, new THREE.SphereGeometry(0.16, 20, 14), skin, 0, 0.38, 0.035).scale.set(1.28, 0.72, 0.88);
+  const neck = new THREE.Group(); neck.position.set(0.025, 0.43, 0.01); torso.add(neck);
+  part(neck, new THREE.SphereGeometry(0.145, 20, 16), skin, 0, 0.075, 0).scale.set(0.96, 1.45, 0.9);
+  const head = new THREE.Group(); head.position.set(0.015, 0.235, 0.035); neck.add(head);
+  part(head, new THREE.SphereGeometry(0.225, 32, 24), skin, 0, 0.02, 0.025).scale.set(0.99, 1.34, 0.9);
+  // Hollow, asymmetrical sockets and a long, sunken nose catch just enough ambient light.
+  for (const s of [-1, 1]) {
+    const socketY = s < 0 ? 0.069 : 0.038;
+    const socket = part(head, new THREE.SphereGeometry(s < 0 ? 0.082 : 0.07, 14, 12), bruise, s * 0.09, socketY, 0.194);
+    socket.scale.set(s < 0 ? 1.2 : 0.98, s < 0 ? 1.34 : 1.18, 0.32);
+    const eye = part(head, new THREE.SphereGeometry(0.017, 8, 8), eyeMat, s * 0.09, socketY, 0.207);
+    eye.scale.set(s < 0 ? 0.72 : 1, 1, 0.8);
+    part(head, new THREE.SphereGeometry(0.055, 8, 8), bruise, s * 0.17, -0.045, 0.16).scale.set(1.3, 0.45, 0.5);
+  }
+  part(head, new THREE.SphereGeometry(0.043, 12, 10), skin, 0, -0.025, 0.205).scale.set(0.7, 1.8, 1.1);
+  // A narrow, unevenly dropped mouth line avoids a smile-like expression.
+  const mouth = part(head, new THREE.SphereGeometry(0.035, 14, 10), eyeMat, 0.012, -0.145, 0.184);
+  mouth.scale.set(0.48, 1.65, 0.34); mouth.rotation.z = -0.16;
+  for (const s of [-1, 1]) {
+    const stain = part(head, new THREE.SphereGeometry(0.035, 10, 8), bruise, s * 0.105, -0.018, 0.184);
+    stain.scale.set(0.52, 1.8, 0.25); stain.rotation.z = s * -0.2;
+  }
+  // Irregular clumps frame the face; tapered locks extend below the shoulders.
+  const hairCap = part(head, new THREE.SphereGeometry(0.245, 14, 10), hair, 0, 0.11, -0.005); hairCap.scale.set(1.12, 0.9, 1.04);
+  const hairLocks: THREE.Mesh[] = [];
+  for (let i = 0; i < 13; i += 1) {
+    const side = i % 2 ? 1 : -1;
+    const x = side * (0.12 + (i % 4) * 0.035);
+    const y = 0.06 - Math.floor(i / 4) * 0.13;
+    const length = 0.48 + (i % 4) * 0.12;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x * 0.65, 0.2, -0.015),
+      new THREE.Vector3(x, y + 0.11, 0.07 + (i % 2) * 0.07),
+      new THREE.Vector3(x + side * (0.035 + (i % 3) * 0.02), y - length * 0.2, 0.11),
+      new THREE.Vector3(x + side * (0.1 + (i % 2) * 0.04), y - length * 0.58, 0.02),
+      new THREE.Vector3(x + side * 0.04, y - length, -0.04),
+    ]);
+    const lock = part(head, new THREE.TubeGeometry(curve, 12, 0.026 + (i % 3) * 0.006, 7, false), hair, 0, 0, 0);
+    lock.castShadow = true; hairLocks.push(lock);
+  }
+  // Fine front strands intermittently veil the sockets and mouth.
+  for (const [x, lean, length] of [[-0.045, -0.08, 0.46], [0.055, 0.12, 0.55], [0.13, 0.2, 0.39], [-0.015, -0.16, 0.37]] as const) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(x * 0.5, 0.22, 0.11), new THREE.Vector3(x, 0.12, 0.21),
+      new THREE.Vector3(x + lean * 0.35, -0.07, 0.235), new THREE.Vector3(x + lean, -length, 0.13),
+    ]);
+    const bang = part(head, new THREE.TubeGeometry(curve, 12, Math.abs(lean) > 0.15 ? 0.023 : 0.02, 7, false), hair, 0, 0, 0);
+    hairLocks.push(bang);
+  }
+  const arms: THREE.Group[] = [];
+  const fingers: THREE.Group[] = [];
+  for (const s of [-1, 1]) {
+    const arm = new THREE.Group(); arm.position.set(s * 0.25, s < 0 ? 0.33 : 0.24, 0); torso.add(arm); arms.push(arm);
+    const upper = part(arm, new THREE.CapsuleGeometry(0.073, 0.6, 8, 12), dress, s * 0.08, -0.35, 0); upper.rotation.z = s * -0.2;
+    const elbow = new THREE.Group(); elbow.position.set(s * 0.18, -0.66, 0.015); arm.add(elbow);
+    const forearm = part(elbow, new THREE.CapsuleGeometry(0.049, 0.56, 8, 12), skin, s * 0.035, -0.32, 0.015); forearm.rotation.z = s * 0.12;
+    const hand = part(elbow, new THREE.SphereGeometry(0.075, 12, 10), skin, s * 0.06, -0.67, 0.04); hand.scale.set(0.7, 1.5, 0.6);
+    for (let f = 0; f < 4; f += 1) {
+      const finger = new THREE.Group(); finger.position.set(s * (0.01 + f * 0.035), -0.76, 0.065); elbow.add(finger); fingers.push(finger);
+      const length = 0.31 + (f % 2) * 0.07;
+      const proximal = part(finger, new THREE.CapsuleGeometry(0.012, length * 0.58, 3, 6), skin, 0, -length * 0.28, 0);
+      proximal.rotation.z = s * (-0.08 + f * 0.07);
+      const tip = part(finger, new THREE.CapsuleGeometry(0.009, length * 0.35, 3, 6), skin, 0, -length * 0.67, 0.004);
+      tip.rotation.z = s * (0.08 - f * 0.055);
+    }
+  }
+  // One arm reaches toward the player while the other hangs too low and slack.
+  arms[0].rotation.x = -0.52; arms[0].rotation.z = 0.32;
+  arms[1].rotation.z = -0.24;
   scene.add(g);
+  // Keep the existing entity readable through distant-scene fog and dark park lighting.
+  g.frustumCulled = false;
 
   const senses = new EnemySenses({ physics });
   const movement = new EnemyMovement({ physics, startPosition: { x: 0, y: 0, z: -30 } });
@@ -362,21 +520,168 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
     senses,
     movement,
     onStateChange: (_prev, next) => {
-      eyeMat.color.setHex(
-        next === 'chase' ? 0xff2820
-        : next === 'investigate' ? 0xffb020
-        : next === 'search' ? 0xb480ff
-        : 0x4fd1ff,
-      );
+      eyeMat.color.setHex(0x080505);
+      eyeMat.emissive.setHex(next === 'chase' ? 0x260705 : next === 'investigate' ? 0x130707 : 0x080606);
     },
   });
 
+  let elapsed = 0;
+  let twitchAt = 1.2;
+  let twitch = 0;
+  let turnAt = 3.5;
+  let lookAmount = 0;
+  let lookSign = 0;
+  let lastSeen = false;
+  let noticeDelay = 0;
+  let noticeYaw = 0;
+  let bodyCatchup = 0;
+  let stareCooldown = 5 + Math.random() * 8;
+  let stareRemaining = 0;
+  let headDipAt = 8 + Math.random() * 9;
+  let headDipAge = 0;
+  let headDipDuration = 2.2;
+  let headDipActive = false;
+  let leanAt = 3 + Math.random() * 5;
+  let leanTarget = 0;
+  let lean = 0;
+  let hairPhase = Math.random() * Math.PI * 2;
+  let hauntCooldown = 22 + Math.random() * 16;
+  let hauntHidden = false;
+  let hauntRevealTimer = 0;
+  const gownPosition = gown.geometry.getAttribute('position') as THREE.BufferAttribute;
+  const gownBase = new Float32Array(gownPosition.array as ArrayLike<number>);
   const tick = (dt: number, player: PlayerState) => {
     brain.update(dt, player);
-    const pos = movement.getPosition();
+    let pos = movement.getPosition();
+    elapsed += dt;
+    if (!headDipActive && elapsed >= headDipAt) {
+      headDipActive = true;
+      headDipAge = 0;
+      headDipDuration = 1.8 + Math.random() * 1.5;
+    }
+    if (headDipActive) {
+      headDipAge += dt;
+      if (headDipAge >= headDipDuration) {
+        headDipActive = false;
+        headDipAt = elapsed + 10 + Math.random() * 17;
+      }
+    }
+    if (elapsed >= leanAt) {
+      leanTarget = Math.random() < 0.52 ? 0.08 + Math.random() * 0.1 : 0;
+      leanAt = elapsed + 3.2 + Math.random() * 7.5;
+    }
+    lean = THREE.MathUtils.damp(lean, leanTarget, 1.3, dt);
+    const initialSense = brain.getLastSense();
+    hauntCooldown -= dt;
+    if (hauntHidden) {
+      hauntRevealTimer -= dt;
+      if (hauntRevealTimer <= 0) hauntHidden = false;
+    } else if (hauntCooldown <= 0 && brain.getState() !== 'chase' && !movement.isTraversingTunnel() && !initialSense?.canSeePlayer) {
+      const oldDistance = Math.hypot(player.position.x - pos.x, player.position.z - pos.z);
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 9 + Math.random() * 7;
+        const candidate = { x: player.position.x + Math.cos(angle) * radius, y: 0, z: player.position.z + Math.sin(angle) * radius };
+        const newDistance = Math.hypot(player.position.x - candidate.x, player.position.z - candidate.z);
+        if (newDistance < oldDistance + 4 || !movement.isWalkable(candidate)) continue;
+        const towardPlayer = Math.atan2(player.position.x - candidate.x, player.position.z - candidate.z);
+        movement.setPose(candidate, towardPlayer);
+        pos = candidate;
+        hauntHidden = true;
+        hauntRevealTimer = 0.22 + Math.random() * 0.16;
+        hauntCooldown = 25 + Math.random() * 28;
+        break;
+      }
+      if (hauntCooldown <= 0) hauntCooldown = 8 + Math.random() * 10;
+    }
+    const speed = brain.getSpeed();
+    const walking = speed > 0.15 && !movement.isTraversingTunnel();
+    const sense = brain.getLastSense();
+    const seesPlayer = Boolean(sense?.canSeePlayer && !sense.playerHidden);
+    const baseYaw = movement.getYaw();
+    if (seesPlayer && !lastSeen) {
+      noticeDelay = 1.25 + Math.random() * 0.55;
+      noticeYaw = baseYaw;
+      bodyCatchup = 0;
+    }
+    lastSeen = seesPlayer;
+    if (noticeDelay > 0) noticeDelay = Math.max(0, noticeDelay - dt);
+    else if (bodyCatchup < 1 && seesPlayer) bodyCatchup = Math.min(1, bodyCatchup + dt / 0.9);
+    else if (!seesPlayer) bodyCatchup = Math.min(1, bodyCatchup + dt * 1.8);
+    let bodyOffset = 0;
+    if (noticeDelay > 0) {
+      bodyOffset = THREE.MathUtils.euclideanModulo(noticeYaw - baseYaw + Math.PI, Math.PI * 2) - Math.PI;
+    } else if (bodyCatchup < 1 && seesPlayer) {
+      const heldOffset = THREE.MathUtils.euclideanModulo(noticeYaw - baseYaw + Math.PI, Math.PI * 2) - Math.PI;
+      bodyOffset = heldOffset * (1 - THREE.MathUtils.smoothstep(bodyCatchup, 0, 1));
+    }
+    stareCooldown -= dt;
+    if (stareRemaining > 0) stareRemaining = Math.max(0, stareRemaining - dt);
+    else if (seesPlayer && speed < 0.2 && stareCooldown <= 0) {
+      stareRemaining = 1.6 + Math.random() * 2.8;
+      stareCooldown = 8 + Math.random() * 13;
+    }
+    const heldStill = stareRemaining > 0;
+    const headDipT = headDipActive ? THREE.MathUtils.clamp(headDipAge / headDipDuration, 0, 1) : 0;
+    const headDip = headDipT < 0.34
+      ? THREE.MathUtils.smoothstep(headDipT, 0, 0.34)
+      : headDipT < 0.61 ? 1 : 1 - THREE.MathUtils.smoothstep(headDipT, 0.61, 1);
+    const gaitRate = brain.getState() === 'chase' ? 8.2 : 2.65 + Math.min(speed, 3) * 0.22;
+    const gait = walking ? elapsed * gaitRate : elapsed * 0.72;
+    // Irregular stop/start surges make travel cadence unpredictable without changing pathfinding.
+    const burst = brain.getState() === 'chase' && Math.sin(elapsed * 1.37 + 1.2) > 0.78 ? 1 : 0;
+    root.position.y = heldStill ? 0 : walking ? Math.abs(Math.sin(gait)) * (burst ? 0.04 : 0.018) : Math.sin(elapsed * 0.8) * 0.008;
+    root.rotation.y = bodyOffset;
+    root.rotation.z = heldStill ? 0 : Math.sin(gait * 0.48) * (walking ? 0.04 : 0.015) + Math.sin(elapsed * 0.31) * 0.022;
+    torso.rotation.x = heldStill ? 0 : 0.075 + lean + (walking ? Math.sin(gait) * 0.055 : Math.sin(elapsed * 0.67) * 0.024) + headDip * 0.045;
+    torso.rotation.z = heldStill ? 0 : Math.sin(elapsed * 0.47 + 0.7) * 0.026 + twitch * 0.08;
+    arms[0].rotation.x = heldStill ? -0.5 : -0.5 + (walking ? Math.sin(gait + 1.4) * 0.1 : Math.sin(elapsed * 0.91) * 0.025);
+    arms[1].rotation.x = heldStill ? 0 : walking ? Math.sin(gait + 4.1) * 0.12 : Math.sin(elapsed * 0.73 + 2) * 0.032;
+    arms[0].rotation.z = heldStill ? 0.32 : 0.32 + Math.sin(elapsed * 0.43) * 0.035;
+    arms[1].rotation.z = heldStill ? -0.24 : -0.24 + Math.sin(elapsed * 0.37 + 1) * 0.04;
+    for (let i = 0; i < fingers.length; i += 1) {
+      const pulse = heldStill ? 0 : Math.max(0, Math.sin(elapsed * (0.55 + i * 0.11) + i * 1.9) - 0.9);
+      fingers[i].rotation.x = pulse * (i % 2 ? 1.2 : -0.8);
+      fingers[i].rotation.z = heldStill ? 0 : Math.sin(elapsed * 0.38 + i * 1.7) * 0.035;
+    }
+    if (elapsed >= twitchAt) {
+      twitch = (Math.random() - 0.5) * 0.5;
+      twitchAt = elapsed + 1.4 + Math.random() * 4.2;
+    }
+    twitch *= Math.exp(-dt * 8);
+    neck.rotation.z = heldStill ? -0.07 : -0.07 + Math.sin(elapsed * 0.42) * 0.045 + twitch * 0.72;
+    neck.rotation.x = heldStill ? 0 : Math.sin(elapsed * 0.29) * 0.04;
+    if (elapsed >= turnAt) {
+      turnAt = elapsed + 4 + Math.random() * 7;
+      const dx = player.position.x - pos.x;
+      const dz = player.position.z - pos.z;
+      const relative = THREE.MathUtils.euclideanModulo(Math.atan2(dx, dz) - movement.getYaw() + Math.PI, Math.PI * 2) - Math.PI;
+      lookSign = Math.abs(relative) < 0.08 ? (Math.random() < 0.5 ? -1 : 1) : THREE.MathUtils.clamp(relative, -0.95, 0.95);
+      lookAmount = 0.85;
+    }
+    lookAmount = seesPlayer ? THREE.MathUtils.damp(lookAmount, 1, noticeDelay > 0 ? 2.8 : 1.6, dt) : Math.max(0, lookAmount - dt * 0.33);
+    if (seesPlayer) {
+      const dx = player.position.x - pos.x; const dz = player.position.z - pos.z;
+      lookSign = THREE.MathUtils.euclideanModulo(Math.atan2(dx, dz) - baseYaw + Math.PI, Math.PI * 2) - Math.PI;
+    }
+    head.rotation.y = lookSign * lookAmount + (heldStill ? 0 : Math.sin(elapsed * 0.6) * 0.035);
+    const slowTilt = heldStill ? 0 : Math.sin(elapsed * 0.17 + hairPhase) * 0.19;
+    head.rotation.x = heldStill ? 0 : headDip * 0.48 + Math.sin(elapsed * 0.21 + hairPhase) * 0.025;
+    head.rotation.z = slowTilt + (heldStill ? 0 : Math.sin(elapsed * 0.33) * 0.04 + twitch * 0.35);
+    for (let i = 0; i < hairLocks.length; i += 1) {
+      hairLocks[i].rotation.x = heldStill ? 0 : Math.sin(elapsed * (0.48 + i * 0.013) + hairPhase + i) * 0.07;
+      hairLocks[i].rotation.z = heldStill ? 0 : Math.sin(elapsed * 0.31 + i * 0.8 + hairPhase) * 0.045;
+    }
+    // Animate only the gown's radial profile for a faint, irregular fabric settle.
+    for (let i = 0; i < gownPosition.count; i += 1) {
+      const x = gownBase[i * 3]; const y = gownBase[i * 3 + 1]; const z = gownBase[i * 3 + 2];
+      const wave = heldStill ? 0 : Math.sin(elapsed * 1.1 + y * 4.2 + Math.atan2(z, x) * 2 + hairPhase) * 0.006;
+      gownPosition.setXYZ(i, x + x * wave, y, z + z * wave);
+    }
+    gownPosition.needsUpdate = true; gown.geometry.computeVertexNormals();
     g.position.set(pos.x, pos.y, pos.z);
     g.rotation.y = movement.getYaw();
-    g.visible = !movement.isTraversingTunnel();
+    g.visible = !movement.isTraversingTunnel() && !hauntHidden;
   };
 
   return Object.assign(tick, { brain, senses, movement, mesh: g });

@@ -4,7 +4,7 @@ export const CONFIG = {
   park: 70,   // half size in metres
   instanceCell: 20,
   instanceMaxPerCell: 350,
-  fog: 0.085, // higher = less visibility
+  fog: 0.064, // distant silhouettes stay visible behind the local ground mist
   spawn: { x: 3, z: 9 },
   houses: [
     { x: -32, z: -26, w: 6, d: 5 },

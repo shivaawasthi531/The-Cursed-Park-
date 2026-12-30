@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit, on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
+import { pbr } from './textures';
 
 export interface NoiseDampeningZone {
   id: string;
@@ -243,23 +244,30 @@ export class RidesController {
  */
 export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const controller = new RidesController(options);
+  const rideWood = pbr(0x21160f, 0x60422d, 'wood', 2, 0.96, 2.4, { seed: 211, weather: 0.72, tileM: 1.2 });
+  const peelingPaint = pbr(0x29221b, 0x716c5f, 'paint', 2, 0.94, 2.2, { seed: 317, weather: 0.86, accent: 0.8, tileM: 1.1 });
+  const rustedMetal = pbr(0x181817, 0x64402b, 'rust', 2, 0.94, 2.8, { seed: 419, weather: 0.88, tileM: 1.1 });
+  rustedMetal.metalness = 0.34;
+  const fadedRed = peelingPaint.clone(); fadedRed.color.setHex(0x653536);
+  const fadedCream = peelingPaint.clone(); fadedCream.color.setHex(0x625b4f);
+  const fadedBlue = peelingPaint.clone(); fadedBlue.color.setHex(0x363e4a);
 
   // 1. Carousel (West-North plaza)
   const carousel = new THREE.Group();
   carousel.position.set(RIDE_POSITIONS.carousel.x, 0, RIDE_POSITIONS.carousel.z);
   const carouselBase = new THREE.Mesh(
     new THREE.CylinderGeometry(3.6, 3.8, 0.35, 16),
-    new THREE.MeshStandardMaterial({ color: 0x4a2a22, roughness: 0.7 }),
+    rideWood,
   );
   carouselBase.position.y = 0.18;
   const canopy = new THREE.Mesh(
     new THREE.ConeGeometry(3.9, 1.9, 12),
-    new THREE.MeshStandardMaterial({ color: 0x7a1f2b, roughness: 0.6 }),
+    fadedRed,
   );
   canopy.position.y = 3.7;
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.28, 0.28, 3.2, 10),
-    new THREE.MeshStandardMaterial({ color: 0xc8a040, metalness: 0.6, roughness: 0.3 }),
+    rustedMetal,
   );
   pole.position.y = 1.8;
   carousel.add(carouselBase, canopy, pole);
@@ -267,7 +275,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
     const a = (i / 6) * Math.PI * 2;
     const horse = new THREE.Mesh(
       new THREE.BoxGeometry(0.35, 0.5, 0.85),
-      new THREE.MeshStandardMaterial({ color: i % 2 ? 0xd9d2c5 : 0xb88b5a }),
+      i % 2 ? fadedCream : rideWood,
     );
     horse.position.set(Math.sin(a) * 2.5, 1.25, Math.cos(a) * 2.5);
     horse.rotation.y = a + Math.PI / 2;
@@ -278,7 +286,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   // 2. Ferris Wheel (East-North plaza)
   const ferrisBase = new THREE.Group();
   ferrisBase.position.set(RIDE_POSITIONS.ferris.x, 0, RIDE_POSITIONS.ferris.z);
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b4252, metalness: 0.6, roughness: 0.4 });
+  const frameMat = rustedMetal;
   for (const s of [-0.7, 0.7]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7.5, 0.35), frameMat);
     leg.position.set(s, 3.5, 0);
@@ -293,7 +301,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
     const a = (i / 8) * Math.PI * 2;
     const car = new THREE.Mesh(
       new THREE.BoxGeometry(0.9, 0.75, 0.75),
-      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.5 }),
+      i % 2 ? fadedRed : fadedCream,
     );
     car.position.set(0, Math.sin(a) * 4.6, Math.cos(a) * 4.6);
     wheelGroup.add(car);
@@ -305,14 +313,14 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const trackLen = RIDE_POSITIONS.trainEast.x - RIDE_POSITIONS.trainWest.x;
   const track = new THREE.Mesh(
     new THREE.BoxGeometry(trackLen, 0.08, 1.1),
-    new THREE.MeshStandardMaterial({ color: 0x2f2a26, roughness: 0.9 }),
+    rustedMetal,
   );
   track.position.set(0, 0.04, RIDE_POSITIONS.trainWest.z);
   scene.add(track);
 
   const trainMesh = new THREE.Mesh(
     new THREE.BoxGeometry(2.6, 1.1, 1.1),
-    new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.5, metalness: 0.3 }),
+    fadedBlue,
   );
   trainMesh.position.set(RIDE_POSITIONS.trainWest.x, 0.6, RIDE_POSITIONS.trainWest.z);
   scene.add(trainMesh);
@@ -332,7 +340,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   swingPivot.position.set(0, 3.15, 0);
   const seat = new THREE.Mesh(
     new THREE.BoxGeometry(1.1, 0.1, 0.45),
-    new THREE.MeshStandardMaterial({ color: 0x6b4423 }),
+    rideWood,
   );
   seat.position.y = -2.2;
   swingPivot.add(seat);

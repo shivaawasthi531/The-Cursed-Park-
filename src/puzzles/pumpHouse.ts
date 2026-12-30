@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit } from '../shared/events';
 import type { Vec3 } from '../shared/types';
+import { pbr } from '../world/textures';
 
 export type ValveOutcome = 'turned' | 'wrong' | 'solved' | 'already-open' | 'already-solved';
 
@@ -240,7 +241,10 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
   plaque.position.set(34, 2.15, -36.82);
   scene.add(plaque);
 
-  const pipeMat = new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.7, metalness: 0.6 });
+  const pipeMat = pbr(0x211d19, 0x68452f, 'rust', 2, 0.96, 2.4, { seed: 521, weather: 0.9 });
+  pipeMat.metalness = 0.38;
+  const valveMetal = pbr(0x211d19, 0x68452f, 'rust', 1, 0.94, 2.2, { seed: 523, weather: 0.82 });
+  valveMetal.metalness = 0.42;
   const xs = [31.75, 33.25, 34.75, 36.25];
   const valveZ = -35.85;
 
@@ -255,7 +259,8 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
     // Wheel assembly (rotates around Z axis when turned)
     const wheel = new THREE.Group();
     wheel.position.set(x, 1.2, valveZ + 0.08);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: def.hex, roughness: 0.45, metalness: 0.4 });
+    const wheelMat = valveMetal.clone();
+    wheelMat.color.setHex(def.hex).multiplyScalar(0.72);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 8, 20), wheelMat);
     wheel.add(rim);
     for (let s = 0; s < 2; s += 1) {

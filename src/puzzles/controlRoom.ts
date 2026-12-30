@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit } from '../shared/events';
 import type { Vec3 } from '../shared/types';
+import { pbr } from '../world/textures';
 
 export interface BreakerDef {
   id: number;
@@ -147,14 +148,17 @@ export class ControlRoomPuzzle {
 export function createControlRoom(scene: THREE.Scene, options: ControlRoomOptions = {}) {
   const puzzle = new ControlRoomPuzzle(options);
 
-  const panelMat = new THREE.MeshStandardMaterial({ color: 0x262b30, roughness: 0.6, metalness: 0.5 });
+  const panelMat = pbr(0x1b1e21, 0x55524b, 'rust', 2, 0.94, 1.8, { seed: 611, weather: 0.72 });
+  panelMat.metalness = 0.42;
   const cabinet = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.0, 0.35), panelMat);
   cabinet.position.set(30.8, 1.1, 27.35);
   scene.add(cabinet);
 
   const xs = [29.6, 30.4, 31.2, 32.0];
   const leverZ = 27.58;
-  const leverMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 0.8, roughness: 0.3 });
+  const leverMat = panelMat.clone();
+  leverMat.color.setHex(0x7a7971).multiplyScalar(0.78);
+  leverMat.metalness = 0.5;
 
   const visuals = CONTROL_BREAKERS.map((def, i) => {
     const x = xs[i];

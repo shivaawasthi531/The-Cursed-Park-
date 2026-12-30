@@ -113,6 +113,7 @@ export async function startGame() {
   });
 
   const clock = new THREE.Clock();
+  const audioForward = new THREE.Vector3();
   camera.position.set(3, 1.65, 9);
   renderer.setAnimationLoop(() => {
     renderer.info.reset();
@@ -126,7 +127,7 @@ export async function startGame() {
       else player.update(dt);
       const p = player.state.position;
       // no interaction while stuck
-      const texts = stuck ? [] : [map.update(dt, p, use), shed(p, use), pump(p, use),
+      const texts = stuck ? [] : [map.update(dt, p, use, realEnemy?.movement.getPosition()), shed(p, use), pump(p, use),
         control(p, use), mirror(p, use), rides(p, use), tunnels(p, use),
         gates(p, use), diary.update(dt, p, use), hiding(use)];
       hud.prompt(texts.find(t => t) ?? '');
@@ -136,10 +137,17 @@ export async function startGame() {
       if (!stuck) enemy?.(dt, player.state); // enemy waits, so the scare is fair
       rides.update(dt, p, realEnemy?.movement.getPosition());
       const distToCarousel = Math.hypot(p.x - RIDE_POSITIONS.carousel.x, p.z - RIDE_POSITIONS.carousel.z);
+      camera.getWorldDirection(audioForward);
       audio.update({
         carouselActive: rides.controller.isPowered(),
         carouselProximity: Math.max(0, 1 - distToCarousel / AUDIO_CONFIG.carouselMaxRange),
         trainRunning: rides.controller.isTrainRunning(),
+      }, dt, {
+        position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        forward: { x: audioForward.x, y: audioForward.y, z: audioForward.z },
+        running: player.state.running,
+        crouching: player.state.crouching,
+        hidden: player.state.hidden,
       });
       const moving = !stuck && !player.state.hidden
         && (Math.abs(input.moveX) > 0.01 || Math.abs(input.moveZ) > 0.01);

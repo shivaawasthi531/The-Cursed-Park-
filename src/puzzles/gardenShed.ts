@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit } from '../shared/events';
 import type { Vec3 } from '../shared/types';
+import { pbr } from '../world/textures';
 
 const SYMBOLS = ['✿', '☘', '☀', '♣'];
 function label(text: string, w: number) {
@@ -15,6 +16,7 @@ function label(text: string, w: number) {
 }
 
 export function createGardenShed(scene: THREE.Scene) {
+  const weatheredClay = pbr(0x35221a, 0x754833, 'stone', 1, 0.98, 2, { seed: 827, weather: 0.86 });
   const goal = [0, 1, 2].map(() => 1 + Math.floor(Math.random() * 3));
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.66),
     new THREE.MeshBasicMaterial({ map: label(goal.map(i => SYMBOLS[i]).join(' '), 384) }));
@@ -22,8 +24,7 @@ export function createGardenShed(scene: THREE.Scene) {
   scene.add(sign);
   const textures = SYMBOLS.map(s => label(s, 128));
   const pots = [-34, -33, -32].map(x => {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 16),
-      new THREE.MeshStandardMaterial({ color: 0x8a4a30 }));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 0.5, 16), weatheredClay);
     pot.position.set(x, 0.25, -25.3);
     const card = new THREE.Sprite(new THREE.SpriteMaterial({ map: textures[0] }));
     card.position.set(x, 0.8, -25.3);
