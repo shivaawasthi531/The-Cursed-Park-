@@ -88,7 +88,7 @@ export async function startGame() {
     menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
   });
   const bats = createBats(scene, camera);
-  const scare = createJumpscare(scene, camera, renderer.domElement);
+  const scare = createJumpscare(scene, camera, renderer.domElement, audio.playJumpscare);
   const nightClock = createClock();
   const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics);
   const enemy = TEST_ENEMY ? createTestEnemy(scene) : realEnemy;
@@ -141,8 +141,18 @@ export async function startGame() {
         carouselProximity: Math.max(0, 1 - distToCarousel / AUDIO_CONFIG.carouselMaxRange),
         trainRunning: rides.controller.isTrainRunning(),
       });
+      const moving = !stuck && !player.state.hidden
+        && (Math.abs(input.moveX) > 0.01 || Math.abs(input.moveZ) > 0.01);
+      audio.setMovement(
+        !moving ? 'idle'
+          : player.state.crouching ? 'crouch'
+          : player.state.running ? 'run'
+          : 'walk',
+      );
       parkMap.update(p, rides.controller.getLastEnemyReveal());
       bats(dt);
+    } else {
+      audio.setMovement('idle');
     }
     lighting.update(dt);
     sky(dt, camera.position);
