@@ -50,9 +50,6 @@ export async function startGame() {
   const stats = createStats(renderer, scene);
   const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 55);
   const grade = createGrade(renderer, scene, camera);
-  onEnemyProximity(({ distance }) => {
-    grade.setDanger(THREE.MathUtils.clamp(1 - distance / GRADE.dangerRange, 0, 1));
-  });
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -66,6 +63,13 @@ export async function startGame() {
   const start = document.getElementById('start')!;
   const input = new Input(renderer.domElement, start);
   const player = new Player(physics, camera, input);
+  let encounterDanger = 0;
+  onEnemyProximity(({ distance }) => {
+    encounterDanger = THREE.MathUtils.clamp(1 - distance / GRADE.dangerRange, 0, 1);
+    grade.setDanger(encounterDanger);
+    lighting.setDanger(encounterDanger);
+    player.setEncounterDanger(encounterDanger);
+  });
   const hiding = createHiding(map.hideSpots, player.state);
   const hud = createHud();
   const menu = createMenu();
@@ -111,6 +115,7 @@ export async function startGame() {
   });
 
   const clock = new THREE.Clock();
+  const audioForward = new THREE.Vector3();
   camera.position.set(3, 1.65, 9);
   renderer.setAnimationLoop(() => {
     renderer.info.reset();
@@ -121,7 +126,7 @@ export async function startGame() {
       nightClock.update(dt);
       player.update(dt);
       const p = player.state.position;
-      const texts = [map.update(dt, p, use), shed(p, use), pump(p, use),
+      const texts = [map.update(dt, p, use, realEnemy?.movement.getPosition()), shed(p, use), pump(p, use),
         control(p, use), mirror(p, use), rides(p, use), tunnels(p, use),
         gates(p, use), diary.update(dt, p, use), hiding(use)];
       hud.prompt(texts.find(t => t) ?? '');
@@ -131,16 +136,23 @@ export async function startGame() {
       enemy?.(dt, player.state);
       rides.update(dt, p, realEnemy?.movement.getPosition());
       const distToCarousel = Math.hypot(p.x - RIDE_POSITIONS.carousel.x, p.z - RIDE_POSITIONS.carousel.z);
+      camera.getWorldDirection(audioForward);
       audio.update({
         carouselActive: rides.controller.isPowered(),
         carouselProximity: Math.max(0, 1 - distToCarousel / AUDIO_CONFIG.carouselMaxRange),
         trainRunning: rides.controller.isTrainRunning(),
+      }, dt, {
+        position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        forward: { x: audioForward.x, y: audioForward.y, z: audioForward.z },
+        running: player.state.running,
+        crouching: player.state.crouching,
+        hidden: player.state.hidden,
       });
       parkMap.update(p, rides.controller.getLastEnemyReveal());
       bats(dt);
     }
     lighting.update(dt);
-    sky(dt, camera.position);
+    sky(dt, camera.position, encounterDanger);
     grade.render(dt);
     stats.end();
   });

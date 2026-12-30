@@ -10,6 +10,12 @@ export class Player {
   private body; private collider; private ctrl;
   private yaw = 0; private pitch = 0; private eye = CONFIG.eyeStand; private bob = 0;
   private stepDistance = CONFIG.stepLen.walk * 0.5; private stepStride = CONFIG.stepLen.walk;
+  private flashlight: THREE.SpotLight;
+  private beam: THREE.Mesh;
+  private encounterDanger = 0;
+  private flickerTimer = 1.2;
+  private flickerRemaining = 0;
+  private flickerStrength = 1;
 
   constructor(private physics: RAPIER.World, private camera: THREE.PerspectiveCamera, private input: Input) {
     this.body = physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
@@ -17,10 +23,51 @@ export class Player {
     this.collider = physics.createCollider(RAPIER.ColliderDesc.capsule(0.5, 0.35), this.body);
     this.ctrl = physics.createCharacterController(0.02);
     camera.rotation.order = 'YXZ';
+    this.flashlight = new THREE.SpotLight(0xb9cce5, 42, 27, 0.34, 0.72, 1.8);
+    this.flashlight.position.set(0, -0.025, 0);
+    this.flashlight.castShadow = false;
+    const target = new THREE.Object3D();
+    target.position.set(0, 0, -1);
+    camera.add(this.flashlight, target);
+    this.flashlight.target = target;
+
+    // Very faint camera-space mist cone suggests scattered light without a volumetric pass.
+    const beamGeometry = new THREE.CylinderGeometry(2.05, 0.035, 15, 28, 1, true);
+    beamGeometry.rotateX(-Math.PI / 2);
+    this.beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({
+      color: 0x8398b8, transparent: true, opacity: 0.018, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    }));
+    this.beam.position.set(0, -0.02, -7.5);
+    this.beam.frustumCulled = false;
+    camera.add(this.beam);
+  }
+
+  setEncounterDanger(value: number): void {
+    this.encounterDanger = THREE.MathUtils.clamp(value, 0, 1);
   }
 
   update(dt: number) {
     const i = this.input, s = this.state;
+    this.flickerTimer -= dt;
+    if (this.flickerRemaining > 0) {
+      this.flickerRemaining = Math.max(0, this.flickerRemaining - dt);
+      if (this.flickerRemaining === 0) this.flickerStrength = 1;
+    }
+    if (this.flickerTimer <= 0) {
+      if (this.encounterDanger > 0.24 && Math.random() < 0.36) {
+        this.flickerStrength = 0.18 + Math.random() * 0.42;
+        this.flickerRemaining = 0.045 + Math.random() * 0.1;
+      }
+      this.flickerTimer = this.encounterDanger > 0.24 ? 0.35 + Math.random() * 1.3 : 1.5 + Math.random() * 2.5;
+    }
+    this.flashlight.intensity = (42 - this.encounterDanger * 5) * this.flickerStrength;
+    this.flashlight.color.setRGB(
+      0.72 - this.encounterDanger * 0.12,
+      0.81 - this.encounterDanger * 0.04,
+      0.98,
+    );
+    (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.018 * this.flickerStrength;
     this.yaw -= i.lookX * 0.0022;
     this.pitch = THREE.MathUtils.clamp(this.pitch - i.lookY * 0.0022, -1.4, 1.4);
     i.lookX = i.lookY = 0;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emit, on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
+import { pbr } from '../world/textures';
 
 export interface MirrorHouseOptions {
   /** Number of mirrors in the room (default: 4). */
@@ -117,7 +118,7 @@ export function createMirrorHouse(scene: THREE.Scene, options: MirrorHouseOption
   const xs = [-40.0, -38.3, -36.6, -32.4];
   const mirrorZ = 28.45;
 
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2d1f, roughness: 0.7 });
+  const frameMat = pbr(0x21170f, 0x60442f, 'wood', 2, 0.96, 2.2, { seed: 719, weather: 0.78 });
   const mirrors = xs.map((x, idx) => {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.35, 0.14), frameMat);
     frame.position.set(x, 1.25, mirrorZ);
@@ -126,8 +127,8 @@ export function createMirrorHouse(scene: THREE.Scene, options: MirrorHouseOption
     const glassMat = new THREE.MeshStandardMaterial({
       color: 0x111827,
       emissive: 0x050911,
-      roughness: 0.15,
-      metalness: 0.85,
+      roughness: 0.42,
+      metalness: 0.48,
     });
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 2.1), glassMat);
     glass.position.set(x, 1.25, mirrorZ + 0.08);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 const SIZE = 256;
-export type Pattern = 'rough' | 'brick' | 'wood' | 'stone' | 'bark' | 'rust' | 'grass';
+export type Pattern = 'rough' | 'brick' | 'wood' | 'stone' | 'bark' | 'rust' | 'paint' | 'grass';
 
 export interface PbrOptions {
   seed?: number;
@@ -204,6 +204,14 @@ export function generateMaps(
         tone = 0.25 + broad * 0.2 + corrosion * 0.42;
         wet = 0.17 + corrosion * 0.72;
         weathering = corrosion;
+      } else if (pattern === 'paint') {
+        const peelNoise = fractal(uu * 2.4, vv * 2.8, octaveSet, seed ^ 0x6a3);
+        const chips = THREE.MathUtils.smoothstep(peelNoise + (speckle + 0.5) * 0.12, 0.54, 0.72);
+        const scratches = Math.abs(fractal(uu * 1.4 + warpX, vv * 6, warpB, seed ^ 0x72d) - 0.5) < 0.018;
+        tone = 0.34 + broad * 0.48 - chips * 0.22 - Number(scratches) * 0.1;
+        height = broad * 0.28 - chips * 0.19 - Number(scratches) * 0.08;
+        wet = 0.18 + broad * 0.18;
+        weathering = THREE.MathUtils.clamp(chips * 0.85 + Number(scratches) * 0.35, 0, 1);
       } else if (pattern === 'grass') {
         const blades = fractal(uu, vv * 2, octaveSet, seed ^ 0x2b4);
         const dirt = THREE.MathUtils.smoothstep(fractal(uu * 2, vv * 2, warpA, seed ^ 0x815), 0.57, 0.78);
@@ -247,11 +255,12 @@ export function generateMaps(
         const speckle = (hashInt(x, y, seed ^ (channel * 0x981)) - 0.5) * 9;
         const color = a[channel] * (1 - tone) + b[channel] * tone + slowDrift + speckle;
         const moss = pattern === 'stone' || pattern === 'bark' || pattern === 'grass';
-        const rust = pattern === 'rust' || pattern === 'brick';
+        const rust = pattern === 'rust' || pattern === 'brick' || pattern === 'paint';
         const accentColor = moss
           ? [66, 79, 45][channel]
           : rust ? [112, 55, 33][channel] : [58, 49, 39][channel];
-        albedo[i + channel] = THREE.MathUtils.clamp(color * (1 - weathered * 0.25) + accentColor * weathered * 0.25, 0, 255);
+        const accentBlend = pattern === 'paint' ? weathered * 0.52 : weathered * 0.25;
+        albedo[i + channel] = THREE.MathUtils.clamp(color * (1 - accentBlend) + accentColor * accentBlend, 0, 255);
       }
       albedo[i + 3] = normal[i + 3] = roughness[i + 3] = 255;
     }

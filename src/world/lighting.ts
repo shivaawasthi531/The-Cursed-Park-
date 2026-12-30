@@ -85,7 +85,7 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
   const lampSpecs = (options.lamps?.length ? options.lamps : DEFAULT_LAMPS).slice(0, maxLights);
 
   // Dark blue night-time ambient tone (complements sky.ts moon & hemisphere light).
-  const ambient = new THREE.AmbientLight(0x162238, 0.55);
+  const ambient = new THREE.AmbientLight(0x101728, 0.34);
   scene.add(ambient);
 
   const states: FlickerState[] = lampSpecs.map((spec, idx) => {
@@ -109,14 +109,18 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
     };
   });
 
-  const normalAmbientColor = new THREE.Color(0x162238);
-  const evilAmbientColor = new THREE.Color(0x2d131a);
+  const normalAmbientColor = new THREE.Color(0x101728);
+  const evilAmbientColor = new THREE.Color(0x210e17);
   const evilLampTint = new THREE.Color(0xff5a36);
   const scratchColor = new THREE.Color();
 
   let currentHour = 0;
   let isEvilHour = false;
   let elapsed = 0;
+  let danger = 0;
+  let dangerTarget = 0;
+  const coldAmbient = new THREE.Color(0x17263c);
+  const coldLamp = new THREE.Color(0x9aacc9);
 
   function applyHourMood(hour: number): void {
     currentHour = hour;
@@ -124,17 +128,17 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
 
     if (isEvilHour) {
       ambient.color.copy(evilAmbientColor);
-      ambient.intensity = 0.62;
+      ambient.intensity = 0.40;
       if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.setHex(0x1a0b10);
+      scene.fog.color.setHex(0x160b13);
       }
     } else {
       // Subtle deepening from 12:00 a.m. -> 2:00 a.m.
       const t = Math.min(1, hour / Math.max(1, CONFIG.evilHour));
       ambient.color.copy(normalAmbientColor).lerp(new THREE.Color(0x12192b), t * 0.6);
-      ambient.intensity = 0.55 - t * 0.08;
+      ambient.intensity = 0.34 - t * 0.05;
       if (scene.fog instanceof THREE.FogExp2) {
-        scene.fog.color.setHex(0x0d1525);
+        scene.fog.color.setHex(0x0b101a);
       }
     }
   }
@@ -149,6 +153,9 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
     update(dt: number): void {
       if (dt <= 0) return;
       elapsed += dt;
+      danger = THREE.MathUtils.damp(danger, dangerTarget, 1.8, dt);
+      ambient.color.copy(isEvilHour ? evilAmbientColor : normalAmbientColor).lerp(coldAmbient, danger * 0.72);
+      ambient.intensity = (isEvilHour ? 0.4 : 0.34) - danger * 0.045;
 
       for (const s of states) {
         if (s.mode === 'failing') {
@@ -168,18 +175,22 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
           isEvilHour,
           s.stutterDip,
         );
-        s.light.intensity = s.baseIntensity * mult;
+        s.light.intensity = s.baseIntensity * mult * (1 - danger * 0.12);
 
         if (isEvilHour) {
           scratchColor.copy(s.baseColor).lerp(evilLampTint, 0.42);
-          s.light.color.copy(scratchColor);
         } else {
-          s.light.color.copy(s.baseColor);
+          scratchColor.copy(s.baseColor);
         }
+        s.light.color.copy(scratchColor).lerp(coldLamp, danger * 0.38);
       }
     },
 
     setHour: applyHourMood,
+
+    setDanger(value: number): void {
+      dangerTarget = THREE.MathUtils.clamp(value, 0, 1);
+    },
 
     setEvilHour(active: boolean): void {
       applyHourMood(active ? CONFIG.evilHour : 0);

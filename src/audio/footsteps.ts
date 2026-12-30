@@ -125,7 +125,7 @@ export function createFootsteps() {
   }
 
   return {
-    play(position: Vec3, mode: StepMode): void {
+    play(position: Vec3, mode: StepMode, listenerPosition?: Vec3, listenerForward?: Vec3): void {
       const context = Howler.ctx;
       if (!context || !Howler.masterGain) return;
       prepare(context);
@@ -142,12 +142,21 @@ export function createFootsteps() {
       const rate = 0.94 + random() * 0.12;
       const gain = (0.85 + random() * 0.3) * (mode === 'run' ? 0.8 : mode === 'crouch' ? 0.55 : 0.68);
       left = !left;
-      const pan = (left ? -1 : 1) * (0.03 + random() * 0.09);
-      trigger(context, selected.heel, mode, gain, rate, pan);
+      let pan = (left ? -1 : 1) * (0.03 + random() * 0.09);
+      let distanceGain = 1;
+      if (listenerPosition && listenerForward) {
+        const dx = position.x - listenerPosition.x, dz = position.z - listenerPosition.z;
+        const distance = Math.hypot(dx, dz);
+        const rightX = -listenerForward.z, rightZ = listenerForward.x;
+        pan += distance > 0.001 ? (dx * rightX + dz * rightZ) / distance * 0.72 : 0;
+        distanceGain = 1 / (1 + distance * 0.11);
+      }
+      pan = Math.max(-1, Math.min(1, pan));
+      trigger(context, selected.heel, mode, gain * distanceGain, rate, pan);
       const toeDelay = mode === 'run' ? 0.055 : 0.07 + random() * 0.02;
-      trigger(context, selected.toe, mode, gain * 0.58, rate * (0.99 + random() * 0.02), pan, toeDelay);
+      trigger(context, selected.toe, mode, gain * 0.58 * distanceGain, rate * (0.99 + random() * 0.02), pan, toeDelay);
 
-      if (mode !== 'crouch') trigger(context, clothBuffer, mode, gain * 0.22, 0.98 + random() * 0.04, pan);
+      if (mode !== 'crouch') trigger(context, clothBuffer, mode, gain * 0.22 * distanceGain, 0.98 + random() * 0.04, pan);
     },
   };
 }
