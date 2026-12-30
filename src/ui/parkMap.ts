@@ -2,6 +2,7 @@ import { CONFIG } from '../shared/config';
 import { on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
 import { RIDE_POSITIONS, type EnemyReveal } from '../world/rides';
+import { SIDE_PATHS } from '../world/path';
 
 export interface ParkMapOptions {
   /** Initial expanded state (false = compact handheld corner map, true = held full map). */
@@ -58,6 +59,11 @@ export function createParkMap(options: ParkMapOptions = {}) {
       wrap.style.bottom = '16px';
       wrap.style.transform = 'none';
       caption.textContent = 'Map [M]';
+      // keep the small map off the right joystick on phones
+      if (matchMedia('(pointer: coarse)').matches) {
+        wrap.style.top = '44px';
+        wrap.style.bottom = 'auto';
+      }
     }
   }
   applyLayout();
@@ -95,6 +101,12 @@ export function createParkMap(options: ParkMapOptions = {}) {
     g.fillStyle = '#3a3228';
     g.fillRect(mid - 3 * scale, 0, 6 * scale, s);
     g.fillRect(0, mid - 3 * scale, s, 6 * scale);
+
+    // Side paths to the houses
+    for (const q of SIDE_PATHS) {
+      const a = toMap(q.x - q.w / 2, q.z - q.d / 2, s), k = s / (half * 2);
+      g.fillRect(a.x, a.y, q.w * k, q.d * k);
+    }
 
     // Toy train track
     const tw = toMap(RIDE_POSITIONS.trainWest.x, RIDE_POSITIONS.trainWest.z, s);
