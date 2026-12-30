@@ -33,6 +33,19 @@ export function createAudio(): GameAudio {
   const walkLoop = new Howl({ src: [walkAudioUrl], loop: true, volume: 0.55 });
   const runLoop = new Howl({ src: [runAudioUrl], loop: true, volume: 0.7 });
 
+  let started = false;
+  function ensureStarted(): void {
+    if (started) return;
+    started = true;
+    backgroundMusic.play();
+  }
+
+  if (typeof window !== 'undefined') {
+    const unlock = () => ensureStarted();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+  }
+
   return {
     update(): void {},
     setMovement(): void {},
