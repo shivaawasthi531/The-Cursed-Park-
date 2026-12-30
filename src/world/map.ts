@@ -6,6 +6,8 @@ import type { HideSpot, Vec3 } from '../shared/types';
 import { breakTiling, pbr } from './textures';
 import { applyBoxUvScale, createScatter, rng, tint, type InstanceTransform } from './instancing';
 
+import { SIDE_PATHS, onPath } from './path';
+
 export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   const P = CONFIG.park;
   const { scatter, at, atS } = createScatter(scene);
@@ -22,6 +24,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   const stone = pbr(0x25272a, 0x62666c, 'stone', 2, 0.9, 5, { tileM: 1.5, seed: 71, weather: 0.18 });
   const iron = pbr(0x15171a, 0x44484f, 'rust', 1, 0.5, 2, { tileM: 1.2, seed: 83, weather: 0.4 });
   iron.metalness = 0.7;
+  const trail = pbr(0x35302a, 0x756d60, 'stone', 1, 0.92, 3, { tileM: 1.6, seed: 23, weather: 0.5 });
   breakTiling(grass, 0.012, 0.1);
   breakTiling(path, 0.018, 0.12);
   breakTiling(brick, 0.04, 0.1);
@@ -71,6 +74,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   solid(0, -0.5, 0, P * 2, 1, P * 2);
   box(path, 0, 0.01, 0, 4, 0.02, P * 2, false);
   box(path, 0, 0.012, 0, 4, 0.02, P * 2, false).rotation.y = Math.PI / 2;
+  SIDE_PATHS.forEach((s, i) => box(trail, s.x, 0.014 + i * 0.0005, s.z, s.w, 0.02, s.d, false));
 
   // fence with spikes and two park gates
   const bars: InstanceTransform[] = [], tips: InstanceTransform[] = [];
@@ -181,6 +185,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     if (Math.abs(x) < 4.5 || Math.abs(z) < 4.5 || Math.hypot(x, z) < 14) continue;
     if (CONFIG.houses.some(house => Math.abs(x - house.x) < house.w / 2 + 5 && Math.abs(z - house.z) < house.d / 2 + 5)) continue;
     if (Math.abs(x - 14) < 4 && z < -33 && z > -52) continue; // tunnel area
+    if (onPath(x, z, 2)) continue;
     const s = 0.8 + Math.random() * 0.6, r = Math.random() * 6;
     const trunkTint = new THREE.Color(0.9 + (s - 0.8) * 0.12, 0.9 + r / 6 * 0.12, 0.9 + (1.4 - s) * 0.1);
     trunks.push({ m: at(x, 1.6 * s, z, s, r), color: trunkTint });
@@ -255,6 +260,8 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     lamp(s * 2.8, n, -s, 0);
     lamp(n, s * 2.8, 0, -s);
   }
+  for (const h of CONFIG.houses) // lamps along the side paths
+    for (let t = 8; t < Math.abs(h.x) - 6; t += 10) lamp(Math.sign(h.x) * t, h.z + h.d / 2 + 1, 0, 1);
   scatter(new THREE.CylinderGeometry(0.16, 0.24, 0.4, 10), stone, bases);
   scatter(new THREE.CylinderGeometry(0.05, 0.09, 3.3, 10), iron, poles);
   scatter(new THREE.BoxGeometry(0.75, 0.07, 0.07).translate(0.35, 0, 0), iron, arms);
@@ -301,7 +308,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
       Math.abs(x - h.x) < h.w / 2 + 1.2 && Math.abs(z - h.z) < h.d / 2 + 1.2);
     const validGround = (x: number, z: number) =>
       Math.abs(x) < P - 2 && Math.abs(z) < P - 2 &&
-      Math.abs(x) >= 2.6 && Math.abs(z) >= 2.6 && !inHouse(x, z);
+      Math.abs(x) >= 2.6 && Math.abs(z) >= 2.6 && !inHouse(x, z) && !onPath(x, z, 0.4);
     let attempts = 0;
     while (tufts.length < 1500 && attempts++ < 12000) {
       const x = (random() * 2 - 1) * (P - 2), z = (random() * 2 - 1) * (P - 2);
