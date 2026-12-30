@@ -1,5 +1,6 @@
 import { Howl, Howler } from 'howler';
 import { on } from '../shared/events';
+import { CONFIG } from '../shared/config';
 import backgroundMusicUrl from '../../backgroundmusic.mp3';
 import jumpscareAudioUrl from '../../jumpscare.mp3';
 import walkAudioUrl from '../../walk.mp3.mp3';
@@ -35,6 +36,7 @@ export function createAudio(): GameAudio {
   const runLoop = new Howl({ src: [runAudioUrl], loop: true, volume: 0.7 });
 
   let started = false;
+  let evilHour = false;
   let movementMode: 'idle' | 'crouch' | 'walk' | 'run' = 'idle';
   function ensureStarted(): void {
     if (started) return;
@@ -67,6 +69,9 @@ export function createAudio(): GameAudio {
   }
 
   on('playerCaught', playJumpscare);
+  on('hourChanged', ({ hour }) => {
+    evilHour = hour >= CONFIG.evilHour;
+  });
 
   return {
     update(): void {},
@@ -77,7 +82,7 @@ export function createAudio(): GameAudio {
       Howler.mute(muted);
     },
     isEvilHour(): boolean {
-      return false;
+      return evilHour;
     },
   };
 }
