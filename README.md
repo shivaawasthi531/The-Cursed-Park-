@@ -1,135 +1,178 @@
 <div align="center">
 
-# 🌙 The Cursed Park: Escape Before 4
+# THE CURSED PARK
 
-### A first-person spooky escape & puzzle game for the browser.
+### The gates are locked. The park is awake. Make it out before 4 a.m.
 
-**Arav wakes up in a locked, abandoned park at midnight. No weapons. No way out.**
-**Find the hammer, the door lock, and the master key — and escape before 4 a.m.**
+An atmospheric, first-person 3D horror-puzzle game built for the browser.
+Explore a fog-covered amusement park, find a way through its locked attractions,
+and decide how much of its story you are willing to uncover.
 
-<br/>
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Rapier](https://img.shields.io/badge/Physics-Rapier-FF6B6B?style=flat-square)](https://rapier.rs/)
+[![Howler.js](https://img.shields.io/badge/Audio-Howler.js-FFCA28?style=flat-square)](https://howlerjs.com/)
 
-![Status](https://img.shields.io/badge/STATUS-EARLY%20DEVELOPMENT-orange?style=for-the-badge)
-![Platform](https://img.shields.io/badge/PLATFORM-BROWSER-blue?style=for-the-badge&logo=googlechrome&logoColor=white)
-![Genre](https://img.shields.io/badge/GENRE-HORROR%20%7C%20PUZZLE-black?style=for-the-badge)
-
-<br/>
-
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![Three.js](https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=three.js&logoColor=white)
-![Rapier](https://img.shields.io/badge/Rapier-FF6B6B?style=for-the-badge&logo=rust&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![Howler.js](https://img.shields.io/badge/Howler.js-FFCA28?style=for-the-badge&logo=javascript&logoColor=black)
-![Capacitor](https://img.shields.io/badge/Capacitor-119EFF?style=for-the-badge&logo=capacitor&logoColor=white)
-
-<br/>
-
-[**🚀 Getting Started**](#-getting-started) •
-[**🎮 Controls**](#-controls) •
-[**🕹️ How to Play**](#️-how-to-play) •
-[**🗺️ Roadmap**](#️-roadmap) •
-[**🤝 Contributing**](#-contributing)
-
-<br/>
-
-> ⚠️ **Early Development:** Player, park, and several puzzles are implemented.
-> The real enemy, night clock, sound, and remaining puzzles are still on the way.
+[Getting Started](#get-started) ·
+[The Night](#-the-night) ·
+[Controls](#-controls) ·
+[Technology](#-technology) ·
+[Development](#-development)
 
 </div>
 
 ---
 
-## 🎮 What Is This?
+## The night
 
-**The Cursed Park** is a browser-based horror escape game built with **TypeScript**, **Three.js**, and **Rapier physics**. You play as **Arav**, trapped in a 140 × 140 meter abandoned park at midnight. The clock is ticking. The park is watching. You have until **4 a.m.** to find what you need and get out.
+You wake in an abandoned park at midnight. The exit is sealed, the attractions
+hide more than rust, and something is moving through the grounds. Search the
+park, solve its mechanisms, and reach the gate before **4:00 a.m.**
 
-- 🧠 **No backend** — pure client-side game
-- 📦 **No installs** — just open the browser and run
-- 🎨 **Procedural everything** — textures, lighting, shadows, and fog generated in code
-- 🕹️ **Physics-driven** — powered by Rapier for real collisions and movement
+The clock advances at three real minutes per in-game hour, giving you about
+twelve minutes to survive the night. At **3:00 a.m.**, the park enters its
+most dangerous hour.
 
----
+### Explore. Listen. Keep moving.
 
-## ✨ Features
+- **A first-person 3D park** — roam a 140 × 140 metre environment filled with
+  paths, buildings, rides, gates, fog, and night lighting.
+- **Stealth and survival** — walk, run, crouch, and use hiding places. Your
+  movement makes noise; the entity can investigate sounds and pursue you.
+- **Interconnected puzzles** — search the garden shed, restore power, study the
+  mirror house, work through the pump house, and explore the tunnels.
+- **A changing threat** — the enemy patrols, investigates, searches, and chases.
+  Environmental audio and proximity cues help build tension.
+- **Cinematic horror moments** — atmospheric grading, a looming shadow
+  encounter, and a one-shot jumpscare sting.
+- **A story worth searching for** — collect diary pages. Finding all four before
+  you escape changes the ending.
+- **Desktop and touch controls** — keyboard and mouse on desktop; virtual
+  movement and action controls on touch devices.
 
-<table>
-<tr>
-<td width="50%">
+> **Development status:** This is an actively evolving game project. Game
+> content, balance, and browser support may change as development continues.
 
-### 🚶 Movement & Stealth
-- First-person walking
-- Running and crouching
-- Hiding mechanics
-- Smooth mouse-look camera
+## Get started
 
-</td>
-<td width="50%">
+### Requirements
 
-### 🌲 The Park
-- 140 × 140 m open world
-- Trees, houses, and gates
-- Pole lights with night shadows
-- Procedural code-generated textures
-- Full moon and atmospheric fog
+- [Node.js](https://nodejs.org/) 20 or newer
+- npm (included with Node.js)
+- A modern browser with WebGL support
 
-</td>
-</tr>
-<tr>
-<td width="50%">
-
-### 🧩 Puzzles & Story
-- Garden shed plant puzzle
-- Tunnel exploration
-- Gate lock puzzle
-- Diary pages to collect
-- Multiple endings
-
-</td>
-<td width="50%">
-
-### 🦇 Living World
-- Bats that fly off every 6 seconds
-- Ambient environmental details
-- Built-in performance overlay
-- Development test keys
-
-</td>
-</tr>
-</table>
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology | Purpose |
-|---|---|---|
-| **Language** | ![TypeScript](https://img.shields.io/badge/-TypeScript-3178C6?logo=typescript&logoColor=white) | Type-safe game logic |
-| **Rendering** | ![Three.js](https://img.shields.io/badge/-Three.js-000000?logo=three.js&logoColor=white) | 3D graphics and scene |
-| **Physics** | ![Rapier](https://img.shields.io/badge/-Rapier-FF6B6B) | Collisions and movement |
-| **Bundler** | ![Vite](https://img.shields.io/badge/-Vite-646CFF?logo=vite&logoColor=white) | Dev server and build |
-| **Audio** *(planned)* | ![Howler.js](https://img.shields.io/badge/-Howler.js-FFCA28?logo=javascript&logoColor=black) | Sound effects and music |
-| **Mobile** *(planned)* | ![Capacitor](https://img.shields.io/badge/-Capacitor-119EFF?logo=capacitor&logoColor=white) | Android build |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- [![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org)
-- [![Git](https://img.shields.io/badge/Git-latest-F05032?logo=git&logoColor=white)](https://git-scm.com)
-
-### Install & Run
+### Run locally
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/shivaawasthi531/cursed-park.git
-
-# 2. Enter the project
-cd cursed-park
-
-# 3. Install dependencies
+git clone https://github.com/shivaawasthi531/The-Cursed-Park-.git
+cd The-Cursed-Park-
 npm install
-
-# 4. Start the dev server
 npm run dev
+```
+
+Open the local URL printed by Vite. Click **Start** in the game to begin. The
+first interaction also enables game audio in browsers that restrict autoplay.
+
+### Production build
+
+```bash
+npm run build
+```
+
+The build runs the TypeScript check and creates the production site in `dist/`.
+
+## Controls
+
+| Action | Keyboard / mouse | Touch |
+|---|---|---|
+| Move | `W` `A` `S` `D` | Left virtual stick |
+| Look | Mouse | Right virtual stick |
+| Run | Hold `Shift` | Hold **RUN** |
+| Crouch | Hold `C` | **DUCK** |
+| Interact | `E` | **USE** |
+| Open / close diary | `J` | **DIARY** |
+| Pause | `P` or release pointer lock | — |
+
+On desktop, click **Start** to enter the game and lock the pointer. Press
+`Esc` to release it and pause. Click **Resume** to return.
+
+## How to play
+
+1. **Explore carefully.** Look around the park and search its buildings for
+   tools, clues, and routes forward.
+2. **Use stealth.** Crouch to move quietly and hide when the entity is close.
+   Running is faster, but makes more noise.
+3. **Follow the puzzle chain.** The control room restores power for the mirror
+   house; the pump house and tunnels provide another route to essential items.
+   Use what you find to open the exit.
+4. **Watch the clock.** Make it to the gate before 4 a.m. Collect all four
+   diary pages if you want to uncover the alternate ending.
+
+## Technology
+
+| Area | Tools | Role |
+|---|---|---|
+| Rendering | Three.js | Real-time 3D scene, camera, materials, and lighting |
+| Physics | Rapier 3D | Character movement, collision, and world physics |
+| Language | TypeScript | Game systems and application logic |
+| Development and build | Vite | Local development server and production bundling |
+| Audio | Howler.js | Music, movement loops, ambience, and sound effects |
+| Platform integration | CrazyGames SDK | Optional game-platform lifecycle integration |
+
+The game runs client-side in the browser. The world, gameplay systems, and
+audio are organized as small modules rather than relying on a game-engine
+editor or a required application server.
+
+## Project map
+
+```text
+src/
+├── audio/       Music, ambience, footsteps, and sound effects
+├── core/        Game startup, frame loop, input, clock, and save data
+├── enemy/       Enemy senses, movement, and behavior
+├── platform/    Optional platform SDK integration
+├── player/      Player controller, hiding, and inventory
+├── puzzles/     Control room, garden shed, mirror house, and pump house
+├── render/      Cinematic color grading and post-processing
+├── shared/      Shared configuration, events, and types
+├── ui/          HUD, diary, menus, map, stats, and jumpscare
+└── world/       Park map, lighting, sky, rides, tunnels, and gates
+```
+
+## Development
+
+```bash
+npm run dev      # Start the Vite development server
+npm run build    # Type-check and create the production build
+```
+
+### Helpful notes
+
+- **No sound?** Click or tap the game once; browsers may block audio before a
+  user gesture.
+- **Mouse look is unavailable?** Use a browser that supports Pointer Lock, then
+  click **Start** to request it.
+- **Black screen or rendering issues?** Check that browser hardware
+  acceleration and WebGL are enabled and that your graphics drivers are up to
+  date.
+- **Testing a change?** Run `npm run build` before submitting it.
+
+## Contributing
+
+Contributions and bug reports are welcome. For a change:
+
+1. Fork the repository and create a focused branch.
+2. Keep changes consistent with the existing TypeScript modules and game
+   architecture.
+3. Run `npm run build`.
+4. Open a pull request with a concise description and steps to verify the
+   change.
+
+---
+
+<div align="center">
+
+**The park closes at four. Find the gate before it does.**
+
+</div>
