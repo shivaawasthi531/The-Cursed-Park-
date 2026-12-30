@@ -1,58 +1,53 @@
 <div align="center">
 
-# THE CURSED PARK
+<img src="docs/banner.svg" alt="The Cursed Park: a moonlit amusement park with a veiled figure on the path" width="100%">
 
-### The gates are locked. The park is awake. Make it out before 4 a.m.
+<br>
 
-An atmospheric, first-person 3D horror-puzzle game built for the browser.
-Explore a fog-covered amusement park, find a way through its locked attractions,
-and decide how much of its story you are willing to uncover.
+<img src="docs/icon.svg" alt="The Cursed Park icon" width="110">
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Three.js](https://img.shields.io/badge/Three.js-r170-000000?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
-[![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
-[![Rapier](https://img.shields.io/badge/Physics-Rapier-FF6B6B?style=flat-square)](https://rapier.rs/)
-[![Howler.js](https://img.shields.io/badge/Audio-Howler.js-FFCA28?style=flat-square)](https://howlerjs.com/)
+### The gates are locked. The park is awake.
 
-[Getting Started](#get-started) ·
-[The Night](#-the-night) ·
-[Controls](#-controls) ·
-[Technology](#-technology) ·
-[Development](#-development)
+A first-person 3D horror-puzzle game that runs in your browser.
+
+[![Play now](https://img.shields.io/badge/▶_PLAY_NOW-8B0000?style=for-the-badge)](https://the-cursed-park.shivaawasthi531.workers.dev)
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Three.js](https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Rapier](https://img.shields.io/badge/Rapier-physics-ff6b6b?style=flat-square)
+![Howler.js](https://img.shields.io/badge/Howler.js-audio-ffca28?style=flat-square)
+
+[The Night](#-the-night) · [Features](#-features) · [Get started](#get-started) · [Controls](#controls) · [Team](#-team)
 
 </div>
 
 ---
 
-## The night
+## 🌕 The night
 
-You wake in an abandoned park at midnight. The exit is sealed, the attractions
-hide more than rust, and something is moving through the grounds. Search the
-park, solve its mechanisms, and reach the gate before **4:00 a.m.**
+> *Everyone in town has heard about the old park. By day, the only one inside is a harmless madman who talks to the empty swings. Nobody asks what he becomes at night.*
 
-The clock advances at three real minutes per in-game hour, giving you about
-twelve minutes to survive the night. At **3:00 a.m.**, the park enters its
-most dangerous hour.
+Arav wakes on a cold bench as the clock strikes twelve. The gates are locked and something is moving through the fog. Find what you need and get out before **4:00 a.m.**
 
-### Explore. Listen. Keep moving.
+| 🕛 12–1 a.m. | 🕐 1–3 a.m. | 🕒 3–4 a.m. | 🕓 4 a.m. |
+|:---:|:---:|:---:|:---:|
+| Learn the park | Search and solve | **Evil hour** | The gates vanish |
 
-- **A first-person 3D park** — roam a 140 × 140 metre environment filled with
-  paths, buildings, rides, gates, fog, and night lighting.
-- **Stealth and survival** — walk, run, crouch, and use hiding places. Your
-  movement makes noise; the entity can investigate sounds and pursue you.
-- **Interconnected puzzles** — search the garden shed, restore power, study the
-  mirror house, work through the pump house, and explore the tunnels.
-- **A changing threat** — the enemy patrols, investigates, searches, and chases.
-  Environmental audio and proximity cues help build tension.
-- **Cinematic horror moments** — atmospheric grading, a looming shadow
-  encounter, and a one-shot jumpscare sting.
-- **A story worth searching for** — collect diary pages. Finding all four before
-  you escape changes the ending.
-- **Desktop and touch controls** — keyboard and mouse on desktop; virtual
-  movement and action controls on touch devices.
+## 🔦 Features
 
-> **Development status:** This is an actively evolving game project. Game
-> content, balance, and browser support may change as development continues.
+| | |
+|---|---|
+| 🎡 **A park to explore** | Fog, moonlight, pole lamps, houses, rides and tunnels |
+| 👁️ **Something is listening** | It patrols, investigates sounds and gives chase |
+| 🧩 **Linked puzzles** | Garden shed, control room, pump house and mirror house |
+| 🩸 **Horror moments** | Sudden encounters, sound cues and cinematic colour grading |
+| 📖 **Two endings** | Find all four diary pages to change how it ends |
+| 📱 **Desktop and touch** | Mouse and keyboard, or on-screen controls |
+
+> **Status:** in active development.
+
+---
 
 ## Get started
 
@@ -158,21 +153,14 @@ npm run build    # Type-check and create the production build
   date.
 - **Testing a change?** Run `npm run build` before submitting it.
 
-## Contributing
+## 🤝 Team
 
-Contributions and bug reports are welcome. For a change:
-
-1. Fork the repository and create a focused branch.
-2. Keep changes consistent with the existing TypeScript modules and game
-   architecture.
-3. Run `npm run build`.
-4. Open a pull request with a concise description and steps to verify the
-   change.
-
----
+| [Shiva Awasthi](https://github.com/shivaawasthi531) | Samarth Sharma |
+|:---:|:---:|
+| Player, world, UI, platform | Enemy, clock, rides, audio, puzzles |
 
 <div align="center">
 
-**The park closes at four. Find the gate before it does.**
+**Don’t look back.**
 
 </div>
