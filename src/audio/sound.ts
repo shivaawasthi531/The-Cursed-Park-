@@ -1,4 +1,5 @@
 import { Howl, Howler } from 'howler';
+import { on } from '../shared/events';
 import backgroundMusicUrl from '../../backgroundmusic.mp3';
 import jumpscareAudioUrl from '../../jumpscare.mp3';
 import walkAudioUrl from '../../walk.mp3.mp3';
@@ -59,11 +60,19 @@ export function createAudio(): GameAudio {
     window.addEventListener('keydown', unlock, { once: true });
   }
 
+  function playJumpscare(): void {
+    ensureStarted();
+    jumpscare.stop();
+    jumpscare.play();
+  }
+
+  on('playerCaught', playJumpscare);
+
   return {
     update(): void {},
     setMovement,
     playSwingCreak(): void {},
-    playJumpscare(): void {},
+    playJumpscare,
     setMuted(muted: boolean): void {
       Howler.mute(muted);
     },
