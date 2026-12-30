@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./png.png" alt="The Cursed Park banner" width="100%" />
+  <img src="./horror-banner.svg" alt="The Cursed Park banner" width="100%" />
 </p>
 
 <h1 align="center">
