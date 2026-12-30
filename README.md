@@ -1,14 +1,26 @@
-![The Cursed Park](./png.png)
+<p align="center">
+  <img src="./png.png" alt="The Cursed Park banner" width="100%" />
+</p>
 
-# 🎢 The Cursed Park: Escape Before 4 🌕
+<h1 align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Creepster&size=52&duration=3500&pause=1500&color=E0261C&center=true&vCenter=true&width=800&height=80&lines=THE+CURSED+PARK" alt="The Cursed Park" />
+</h1>
 
-> 🎮 A first-person 3D spooky escape game set in a cursed amusement park under a full moon.
+<h3 align="center">🌕 E S C A P E &nbsp; B E F O R E &nbsp; 4 🌕</h3>
 
-![Status](https://img.shields.io/badge/status-in%20development-orange?style=for-the-badge)
-![License](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)
-![Version](https://img.shields.io/badge/version-0.1.0-red?style=for-the-badge)
+<p align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Special+Elite&size=20&duration=3000&pause=1000&color=D8C3A0&center=true&vCenter=true&width=700&height=40&lines=The+gates+are+locked...;The+park+is+awake...;Something+is+watching+you..." alt="The gates are locked. The park is awake." />
+</p>
 
-> 🚧 **This project is currently in development.** Features may change, and bugs are expected.
+<p align="center"><i>🎮 A first-person 3D spooky escape game set in a cursed amusement park under a full moon.</i></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/status-in%20development-orange?style=for-the-badge" alt="Status" />
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/version-0.1.0-red?style=for-the-badge" alt="Version" />
+</p>
+
+<p align="center">🚧 <b>This project is currently in development.</b> Features may change, and bugs are expected.</p>
 
 ---
 
@@ -121,7 +133,7 @@ The-Cursed-Park-/
 
 ## 👥 Team
 
-<table>
+<table align="center">
   <tr>
     <td align="center"><b>👨‍💻 Shiva Awasthi</b><br/><sub>Developer</sub></td>
     <td align="center"><b>👨‍💻 Samarth Sharma</b><br/><sub>Developer</sub></td>
