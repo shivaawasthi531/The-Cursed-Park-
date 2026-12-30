@@ -34,10 +34,23 @@ export function createAudio(): GameAudio {
   const runLoop = new Howl({ src: [runAudioUrl], loop: true, volume: 0.7 });
 
   let started = false;
+  let movementMode: 'idle' | 'crouch' | 'walk' | 'run' = 'idle';
   function ensureStarted(): void {
     if (started) return;
     started = true;
     backgroundMusic.play();
+    if (movementMode === 'walk') walkLoop.play();
+    if (movementMode === 'run') runLoop.play();
+  }
+
+  function setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void {
+    if (mode === movementMode) return;
+    movementMode = mode;
+    walkLoop.stop();
+    runLoop.stop();
+    if (!started) return;
+    if (mode === 'walk') walkLoop.play();
+    if (mode === 'run') runLoop.play();
   }
 
   if (typeof window !== 'undefined') {
@@ -48,7 +61,7 @@ export function createAudio(): GameAudio {
 
   return {
     update(): void {},
-    setMovement(): void {},
+    setMovement,
     playSwingCreak(): void {},
     playJumpscare(): void {},
     setMuted(muted: boolean): void {
