@@ -3,7 +3,10 @@ import { CONFIG } from '../shared/config';
 import { on } from '../shared/events';
 import { onEnemyProximity, type EnemyProximityPayload } from '../enemy/brain';
 import { ENEMY_SENSE_CONFIG } from '../enemy/senses';
-import { createFootsteps } from './footsteps';
+import backgroundMusicUrl from '../../backgroundmusic.mp3';
+import jumpscareAudioUrl from '../../jumpscare.mp3';
+import walkAudioUrl from '../../walk.mp3.mp3';
+import runAudioUrl from '../../run.mp3';
 
 /**
  * Hearing asymmetry tuning:
@@ -49,16 +52,15 @@ export function computeEnemyAudioLevels(distance: number, isEvilHour: boolean): 
   };
 }
 
-/**
- * Generates tiny, 100% ORIGINAL synthesized WAV data URLs (kept well under 8 MB total).
- * TEMP/TODO: Swap these procedural placeholders with final compressed original .ogg/.mp3
- * files once final audio assets are recorded.
- */
+// ---------------------------------------------------------------------------
+// WAV synthesis (kept well under 8 MB total). TEMP/TODO: swap for final
+// compressed original .ogg/.mp3 assets once recorded.
+// ---------------------------------------------------------------------------
+
 function buildWavDataUri(
   durationSeconds: number,
   sampleAt: (t: number, i: number, total: number) => number,
   sampleRate = 11025,
-  smoothLoop = false,
 ): string {
   const total = Math.max(1, Math.floor(durationSeconds * sampleRate));
   const dataBytes = total * 2;
@@ -83,16 +85,9 @@ function buildWavDataUri(
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
 
-  const fadeSamples = Math.min(Math.floor(sampleRate * 0.012), Math.floor(total / 2));
   for (let i = 0; i < total; i += 1) {
     const t = i / sampleRate;
-    const fadeIn = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, i / fadeSamples)) : 1;
-    const fadeOut = smoothLoop ? Math.sin(Math.PI * 0.5 * Math.min(1, (total - 1 - i) / fadeSamples)) : 1;
-    const sample = sampleAt(t, i, total) * Math.min(fadeIn, fadeOut);
-    const magnitude = Math.abs(sample);
-    const v = magnitude <= 0.92
-      ? sample
-      : Math.sign(sample) * (0.92 + 0.08 * Math.tanh((magnitude - 0.92) / 0.08));
+    const v = Math.max(-1, Math.min(1, sampleAt(t, i, total)));
     view.setInt16(44 + i * 2, v * 0x7fff, true);
   }
 
@@ -102,17 +97,60 @@ function buildWavDataUri(
   return `data:audio/wav;base64,${btoa(bin)}`;
 }
 
-function noiseHash(i: number, seed: number): number {
-  const value = Math.sin(i * 12.9898 + 78.233 + seed * 31.71) * 43758.5453;
-  return (value - Math.floor(value)) * 2 - 1;
+// Deterministic pseudo-noise (keeps generated audio consistent & tiny).
+function noise(i: number): number {
+  const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+  return (x - Math.floor(x)) * 2 - 1;
 }
 
-function noise(i: number, seed: number): number {
-  const position = i / 4;
-  const sample = Math.floor(position);
-  const fraction = position - sample;
-  const blend = fraction * fraction * (3 - 2 * fraction);
-  return noiseHash(sample, seed) * (1 - blend) + noiseHash(sample + 1, seed) * blend;
+// ---------------------------------------------------------------------------
+// Horror DSP helpers
+// ---------------------------------------------------------------------------
+
+/** One-pole lowpass over the deterministic noise stream. Produces wind/dirt/grit. */
+function makeLP(cutoff: number) {
+  let y = 0;
+  return (i: number): number => {
+    y += cutoff * (noise(i) - y);
+    return y;
+  };
+}
+
+/** Two-pole resonant-ish lowpass (cascaded) — gives a rounder, "body" tone. */
+function makeLP2(cutoff: number) {
+  const a = makeLP(cutoff);
+  const b = makeLP(cutoff);
+  return (i: number): number => b(i) + a(i) * 0; // placeholder to keep API simple
+}
+
+/** Inharmonic partial cluster — the foundation of "wrong" horror tones. */
+function inharmonic(t: number, base: number, partials: number[]): number {
+  let s = 0;
+  for (let k = 0; k < partials.length; k += 1) {
+    s += Math.sin(t * 2 * Math.PI * base * partials[k]) / (k + 1);
+  }
+  return s / partials.length;
+}
+
+/** Slow random-walk LFO. Produces irregularity so loops never sound mechanical. */
+function makeDrift(rate: number, seed = 0) {
+  let v = 0;
+  return (t: number): number => {
+    v += rate * (Math.sin(t * 0.7 + seed) * Math.sin(t * 1.3 + seed * 2) - v);
+    return v;
+  };
+}
+
+/** Soft-clip / saturation — adds warmth and "tape" character. */
+function saturate(x: number, drive = 1.5): number {
+  return Math.tanh(x * drive) / Math.tanh(drive);
+}
+
+/** Cheap formant-ish filter: boosts a moving band to mimic a throat/vowel. */
+function formant(t: number, f0: number, centre: number, q: number): number {
+  const x = Math.sin(t * 2 * Math.PI * f0);
+  const c = Math.exp(-Math.pow((f0 - centre) / q, 2));
+  return x * c;
 }
 
 export interface RideAudioState {
@@ -123,7 +161,9 @@ export interface RideAudioState {
 
 export interface GameAudio {
   update(ridesState: RideAudioState): void;
+  setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void;
   playSwingCreak(): void;
+  playJumpscare(): void;
   setMuted(muted: boolean): void;
   isEvilHour(): boolean;
   getLastLevels(): EnemyAudioLevels;
@@ -137,97 +177,230 @@ export interface GameAudio {
 export function createAudio(): GameAudio {
   Howler.volume(AUDIO_CONFIG.masterVolume);
 
-  const footsteps = createFootsteps();
+  // -------------------------------------------------------------------------
+  // Player footsteps
+  // -------------------------------------------------------------------------
 
-  // Entity heavy footstep (player hears it coming inside playerHearingRange)
-  const enemyStep = new Howl({
-    src: [buildWavDataUri(0.28, (t) => Math.sin(t * 2 * Math.PI * (68 - t * 90)) * Math.exp(-t * 10) * 0.9)],
-    volume: 0.8,
+  // Crouch: soft dirt scuff, low energy, no clear impact.
+  const stepCrouch = new Howl({
+    src: [buildWavDataUri(0.18, (t, i, n) => {
+      const lp = makeLP(0.1);
+      const dirt = lp(i) * 0.7;
+      const thump = Math.sin(t * 2 * Math.PI * 52) * Math.exp(-t * 42) * 0.45;
+      const env = Math.sin((Math.PI * i) / n);
+      return (dirt + thump) * env * 0.35;
+    })],
+    volume: 0.3,
   });
 
-  // Eerie nail-scrape proximity loop (scales up as enemy closes in)
+  const walkLoop = new Howl({
+    src: [walkAudioUrl],
+    loop: true,
+    volume: 0.55,
+  });
+  const runLoop = new Howl({
+    src: [runAudioUrl],
+    loop: true,
+    volume: 0.7,
+  });
+
+  // -------------------------------------------------------------------------
+  // Entity footsteps — sub-bass thump + wet squelch + throat growl.
+  // This is the "oh god it's close" sound.
+  // -------------------------------------------------------------------------
+  const enemyStep = new Howl({
+    src: [buildWavDataUri(0.55, (t, i) => {
+      const lp = makeLP(0.09);
+      const squelch = lp(i) * 0.55;
+      // Sub-bass drop (you feel it more than hear it)
+      const sub = Math.sin(t * 2 * Math.PI * (46 - t * 30)) * Math.exp(-t * 9) * 1.1;
+      // Wet thud — short broadband burst
+      const thud = noise(i) * Math.exp(-t * 55) * 0.5;
+      // Throat growl — formant-swept inharmonic cluster
+      const growl = formant(t, 92 + Math.sin(t * 11) * 6, 320, 120) * Math.exp(-t * 5) * 0.6;
+      return saturate(sub + squelch + thud + growl, 1.8) * 0.8;
+    })],
+    volume: 0.85,
+  });
+
+  // -------------------------------------------------------------------------
+  // Nail-scrape proximity loop — resonant metallic screech.
+  // Slow drift keeps the loop from sounding mechanical.
+  // -------------------------------------------------------------------------
   const nailScrape = new Howl({
-    src: [buildWavDataUri(1.4, (t, i) => {
-      const env = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 1.4);
-      const screech = Math.sin(t * 2 * Math.PI * (1480 + Math.sin(t * 9) * 190)) * 0.28;
-      return (screech + noise(i, 1) * 0.14) * env;
-    }, 11025, true)],
+    src: [buildWavDataUri(2.8, (t, i) => {
+      const drift = makeDrift(0.35, 1.7)(t);
+      const lp = makeLP(0.5);
+      // Inharmonic metal partials (not a musical chord — deliberately ugly)
+      const metal = inharmonic(
+        t + drift * 0.02,
+        1180 + drift * 90,
+        [1, 1.41, 2.07, 2.83, 3.61, 4.37],
+      );
+      // High-frequency friction noise
+      const friction = lp(i) * 0.35 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.9));
+      // Slow breathing swell
+      const env = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.36 + drift * 2);
+      // Occasional "catch" — a sharp bite when the nail hits a groove
+      const bite = Math.exp(-Math.pow((t % 1.4) * 10 - 3, 2)) * Math.sin(t * 2 * Math.PI * 2400) * 0.3;
+      return saturate((metal * 0.5 + friction + bite) * env, 1.4);
+    })],
     loop: true,
     volume: 0,
   });
 
-  // Jumpscare sting on playerCaught
+  // -------------------------------------------------------------------------
+  // Jumpscare sting plays once when the bench shadow appears or the player is caught.
+  // -------------------------------------------------------------------------
   const jumpscare = new Howl({
-    src: [buildWavDataUri(0.85, (t, i) => {
-      const env = Math.exp(-t * 2.4);
-      const chord = Math.sin(t * 2 * Math.PI * 220) + Math.sin(t * 2 * Math.PI * 311) + Math.sin(t * 2 * Math.PI * 659);
-      return (chord * 0.28 + noise(i, 2) * 0.35) * env;
-    })],
+    src: [jumpscareAudioUrl],
+    loop: false,
     volume: 0.95,
   });
 
-  // Dark night ambience drone loop
+  // -------------------------------------------------------------------------
+  // Night ambience — detuned drone + wind bed + distant creaks.
+  // -------------------------------------------------------------------------
   const ambience = new Howl({
-    src: [buildWavDataUri(3.0, (t, i) => {
-      const drone = Math.sin(t * 2 * Math.PI * 48) * 0.32 + Math.sin(t * 2 * Math.PI * 72.5) * 0.18;
-      const wind = noise(i, 3) * 0.08 * (0.6 + 0.4 * Math.sin(t * 2 * Math.PI * 0.5));
-      return drone + wind;
-    }, 11025, true)],
-    loop: true,
-    volume: 0.18,
-  });
-
-  // Evil hour sting at 3:00 a.m.
-  const evilHourSting = new Howl({
-    src: [buildWavDataUri(1.6, (t) => {
-      const bell = Math.sin(t * 2 * Math.PI * 110) * Math.exp(-t * 1.6) + Math.sin(t * 2 * Math.PI * 155.6) * Math.exp(-t * 2.2);
-      return bell * 0.55;
+    src: [buildWavDataUri(6.0, (t, i) => {
+      const drift = makeDrift(0.12, 4.2)(t);
+      const lpWind = makeLP(0.04);
+      const lpRumble = makeLP(0.02);
+      // Detuned low drone (beating = unease)
+      const drone =
+        Math.sin(t * 2 * Math.PI * 47.5) * 0.32 +
+        Math.sin(t * 2 * Math.PI * 48.7 + drift * 0.5) * 0.28 +
+        Math.sin(t * 2 * Math.PI * 71.3 + drift) * 0.14;
+      // Wind bed with slow gusts
+      const gust = 0.55 + 0.45 * Math.sin(t * 2 * Math.PI * 0.11 + drift * 1.3);
+      const wind = lpWind(i) * 0.5 * gust;
+      // Sub rumble
+      const rumble = lpRumble(i) * 0.35;
+      // Distant creak every ~4s
+      const creakPhase = (t % 4.3) / 4.3;
+      const creak = creakPhase < 0.08
+        ? Math.sin(t * 2 * Math.PI * 310) * Math.sin(creakPhase * Math.PI * 12.5) * 0.08
+        : 0;
+      return saturate(drone * 0.5 + wind + rumble + creak, 1.2) * 0.9;
     })],
-    volume: 0.8,
+    loop: true,
+    volume: 0.22,
   });
 
-  // Carousel haunting music-box loop (masks player footstep noise)
+  // -------------------------------------------------------------------------
+  // Evil hour sting — dissonant church bell + sub swell.
+  // -------------------------------------------------------------------------
+  const evilHourSting = new Howl({
+    src: [buildWavDataUri(2.2, (t) => {
+      // Bell partials (inharmonic, not a musical major/minor)
+      const bell = inharmonic(t, 98, [0.5, 1, 1.2, 1.5, 2, 2.66, 3.01, 4.17]);
+      const envBell = Math.exp(-t * 1.1);
+      // Sub swell underneath
+      const sub = Math.sin(t * 2 * Math.PI * 36) * Math.exp(-t * 0.8) * 0.7;
+      // Metallic shimmer
+      const shimmer = Math.sin(t * 2 * Math.PI * 1234) * Math.exp(-t * 3.5) * 0.08;
+      return saturate(bell * envBell * 0.7 + sub + shimmer, 1.5) * 0.85;
+    })],
+    volume: 0.85,
+  });
+
+  // -------------------------------------------------------------------------
+  // Carousel music-box — detuned, warbling, wrong.
+  // -------------------------------------------------------------------------
   const carouselMusic = new Howl({
-    src: [buildWavDataUri(2.4, (t) => {
-      const notes = [392, 466, 523, 466, 392, 349, 311, 349];
-      const idx = Math.floor((t / 2.4) * notes.length) % notes.length;
-      const localT = (t % 0.3);
-      return Math.sin(t * 2 * Math.PI * notes[idx]) * Math.exp(-localT * 6.5) * 0.45;
-    }, 11025, true)],
+    src: [buildWavDataUri(4.8, (t) => {
+      const drift = makeDrift(0.4, 9.1)(t);
+      // Minor-key, slightly detuned notes (A minor-ish, flattened)
+      const notes = [392, 466.16, 523.25, 466.16, 392, 349.23, 311.13, 349.23];
+      const noteLen = 0.6;
+      const idx = Math.floor(t / noteLen) % notes.length;
+      const localT = t % noteLen;
+      // Slight detune via drift — makes it sound broken
+      const f = notes[idx] * (1 + drift * 0.006);
+      // Music-box tine: fundamental + inharmonic 2nd partial
+      const tine =
+        Math.sin(t * 2 * Math.PI * f) * Math.exp(-localT * 7) +
+        Math.sin(t * 2 * Math.PI * f * 2.76) * Math.exp(-localT * 14) * 0.35;
+      // Wobble from warped mechanism
+      const wobble = 1 + 0.15 * Math.sin(t * 2 * Math.PI * 1.7 + drift * 3);
+      return saturate(tine * wobble * 0.5, 1.2);
+    })],
     loop: true,
     volume: 0,
   });
 
-  // Toy train rumble loop
+  // -------------------------------------------------------------------------
+  // Toy train — chugging rumble with metallic clatter.
+  // -------------------------------------------------------------------------
   const trainRumble = new Howl({
-    src: [buildWavDataUri(0.9, (t, i) => {
-      const chug = 0.45 + 0.55 * Math.abs(Math.sin(t * 2 * Math.PI * 3.3));
-      return (Math.sin(t * 2 * Math.PI * 82) * 0.45 + noise(i, 4) * 0.25) * chug;
-    }, 11025, true)],
+    src: [buildWavDataUri(1.6, (t, i) => {
+      const lp = makeLP(0.08);
+      const chugPhase = (t * 3.3) % 1;
+      const chug = Math.exp(-chugPhase * 6) * 0.9 + 0.1;
+      // Low engine rumble
+      const engine = Math.sin(t * 2 * Math.PI * 58 + Math.sin(t * 9) * 4) * 0.5;
+      // Wheel clatter
+      const clatter = lp(i) * 0.4 * chug;
+      // Rail screech
+      const screech = Math.sin(t * 2 * Math.PI * 1870 + Math.sin(t * 23) * 40) * 0.06 * chug;
+      return saturate((engine + clatter + screech) * chug, 1.3) * 0.6;
+    })],
     loop: true,
     volume: 0,
   });
 
-  // Metallic swing chain creak
+  // -------------------------------------------------------------------------
+  // Swing chain creak — rusty hinge.
+  // -------------------------------------------------------------------------
   const swingCreak = new Howl({
-    src: [buildWavDataUri(0.55, (t, i) => {
-      const pitch = 780 - t * 320 + Math.sin(t * 18) * 35;
-      return (Math.sin(t * 2 * Math.PI * pitch) * 0.45 + noise(i, 5) * 0.1) * Math.sin((Math.PI * t) / 0.55);
+    src: [buildWavDataUri(0.75, (t, i) => {
+      // Stick-slip friction: pitch sweeps down as the hinge binds
+      const pitch = 820 - t * 480 + Math.sin(t * 22) * 45;
+      const lp = makeLP(0.35);
+      const metal = Math.sin(t * 2 * Math.PI * pitch) * 0.4
+        + Math.sin(t * 2 * Math.PI * pitch * 1.5) * 0.15;
+      const friction = lp(i) * 0.25;
+      const env = Math.sin((Math.PI * t) / 0.75);
+      return saturate((metal + friction) * env, 1.4) * 0.5;
     })],
     volume: 0.45,
   });
 
+  const backgroundMusic = new Howl({
+    src: [backgroundMusicUrl],
+    loop: true,
+    volume: 0.32,
+  });
+
+  // -------------------------------------------------------------------------
+  // Wiring
+  // -------------------------------------------------------------------------
+
   let started = false;
+  let movementMode: 'idle' | 'crouch' | 'walk' | 'run' = 'idle';
   let evilHour = false;
   let lastLevels: EnemyAudioLevels = computeEnemyAudioLevels(999, false);
 
   function ensureStarted(): void {
     if (started) return;
     started = true;
+    backgroundMusic.play();
     ambience.play();
     nailScrape.play();
     carouselMusic.play();
     trainRumble.play();
+    if (movementMode === 'walk') walkLoop.play();
+    else if (movementMode === 'run') runLoop.play();
+  }
+
+  function setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void {
+    if (mode === movementMode) return;
+    movementMode = mode;
+    walkLoop.stop();
+    runLoop.stop();
+    if (!started) return;
+    if (mode === 'walk') walkLoop.play();
+    else if (mode === 'run') runLoop.play();
   }
 
   // Unlock Howler audio cleanly on first user interaction.
@@ -237,17 +410,21 @@ export function createAudio(): GameAudio {
     window.addEventListener('keydown', unlock, { once: true });
   }
 
-  on('playerStep', ({ position, mode }) => {
-    if (started) footsteps.play(position, mode);
+  // Crouch scuffs are brief; walk/run sounds are continuous movement loops.
+  on('playerNoise', ({ loudness }) => {
+    if (!started) return;
+    if (loudness <= 0.15) stepCrouch.play();
   });
 
-  // Jumpscare sting on catch.
-  on('playerCaught', () => {
+  function playJumpscare(): void {
     ensureStarted();
-    ambience.volume(0.08);
+    ambience.volume(0.06);
     nailScrape.volume(0);
+    jumpscare.stop();
     jumpscare.play();
-  });
+  }
+
+  on('playerCaught', playJumpscare);
 
   // Ambient shift & ominous sting at evil hour (3:00 a.m.).
   on('hourChanged', ({ hour }) => {
@@ -256,8 +433,8 @@ export function createAudio(): GameAudio {
     if (evilHour && !wasEvil) {
       ensureStarted();
       evilHourSting.play();
-      ambience.volume(0.38);
-      ambience.rate(0.88);
+      ambience.volume(0.42);
+      ambience.rate(0.82);
     } else if (!evilHour) {
       ambience.volume(0.18 + hour * 0.04);
     }
@@ -269,6 +446,10 @@ export function createAudio(): GameAudio {
     lastLevels = levels;
     if (!started) return;
     nailScrape.volume(levels.nailScrapeVolume);
+    // Slight rate wobble on the scrape loop when very close = extra dread
+    if (levels.nailScrapeVolume > 0.5) {
+      nailScrape.rate(0.94 + Math.sin(Date.now() * 0.0013) * 0.04);
+    }
     if (p.stepped && levels.enemyStepVolume > 0.03) {
       enemyStep.volume(levels.enemyStepVolume);
       enemyStep.play();
@@ -285,10 +466,14 @@ export function createAudio(): GameAudio {
       trainRumble.volume(ridesState.trainRunning ? 0.55 : 0);
     },
 
+    setMovement,
+
     playSwingCreak(): void {
       if (!started) return;
       swingCreak.play();
     },
+
+    playJumpscare,
 
     setMuted(muted: boolean): void {
       Howler.mute(muted);
