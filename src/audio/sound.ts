@@ -1,6 +1,7 @@
 import { Howl, Howler } from 'howler';
 import { on } from '../shared/events';
 import { CONFIG } from '../shared/config';
+import type { Vec3 } from '../shared/types';
 import backgroundMusicUrl from '../../backgroundmusic.mp3';
 import jumpscareAudioUrl from '../../jumpscare.mp3';
 import walkAudioUrl from '../../walk.mp3.mp3';
@@ -17,8 +18,16 @@ export interface RideAudioState {
   trainRunning: boolean;
 }
 
+export interface AudioFrameState {
+  position: Vec3;
+  forward: Vec3;
+  running: boolean;
+  crouching: boolean;
+  hidden: boolean;
+}
+
 export interface GameAudio {
-  update(ridesState: RideAudioState, dt?: number): void;
+  update(ridesState: RideAudioState, dt?: number, frame?: AudioFrameState): void;
   setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void;
   playSwingCreak(): void;
   playJumpscare(): void;
