@@ -157,7 +157,7 @@ export async function startGame() {
           : player.state.running ? 'run'
           : 'walk',
       );
-      parkMap.update(p, rides.controller.getLastEnemyReveal());
+      parkMap.update(p, rides.controller.getLastEnemyReveal(), realEnemy?.movement.getPosition());
       bats(dt);
     } else {
       audio.setMovement('idle');

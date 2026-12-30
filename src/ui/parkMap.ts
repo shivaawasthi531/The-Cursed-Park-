@@ -82,7 +82,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
     y: ((wz + half) / (half * 2)) * size,
   });
 
-  function draw(playerPos: Vec3, reveal: EnemyReveal | null): void {
+  function draw(playerPos: Vec3, reveal: EnemyReveal | null, entityPosition?: Vec3): void {
     const s = canvas.width;
     const scale = s / 156;
     g.clearRect(0, 0, s, s);
@@ -165,6 +165,19 @@ export function createParkMap(options: ParkMapOptions = {}) {
       g.fillStyle = '#ef4444';
       g.beginPath();
       g.arc(ep.x, ep.y, 5 * scale, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    // Testing/debug marker: always show the live entity position as a red dot.
+    if (entityPosition) {
+      const ep = toMap(entityPosition.x, entityPosition.z, s);
+      g.fillStyle = '#dc2626';
+      g.beginPath();
+      g.arc(ep.x, ep.y, 5 * scale, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#fecaca';
+      g.beginPath();
+      g.arc(ep.x, ep.y, 2 * scale, 0, Math.PI * 2);
       g.fill();
     }
 

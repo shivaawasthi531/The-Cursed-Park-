@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../shared/config';
 import { emit, on } from '../shared/events';
@@ -372,7 +373,8 @@ export class EnemyBrain {
       : ENEMY_BRAIN_CONFIG.chaseSpeed;
     const hourScale = this.isEvilHour ? ENEMY_BRAIN_CONFIG.evilHourSpeedMultiplier : 1;
     const surgeScale = this.movementSurge > 0 ? (state === 'chase' ? 2.05 : 1.75) : 1;
-    return base * hourScale * surgeScale;
+    const visibilityScale = this.lastSense?.canSeePlayer ? 1 : 0.55;
+    return base * hourScale * surgeScale * visibilityScale;
   }
 }
 
@@ -382,6 +384,48 @@ export class EnemyBrain {
  */
 export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   const g = new THREE.Group();
+  const modelRoot = new THREE.Group();
+  g.add(modelRoot);
+  let modelMixer: THREE.AnimationMixer | null = null;
+  let modelAction: THREE.AnimationAction | null = null;
+  let modelRootBone: THREE.Object3D | null = null;
+  const modelRootRestPosition = new THREE.Vector3();
+  const modelLoader = new GLTFLoader();
+  modelLoader.load(
+    '/models/entity.glb',
+    (gltf) => {
+      modelRoot.add(gltf.scene);
+      gltf.scene.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(gltf.scene);
+      const size = box.getSize(new THREE.Vector3());
+      const height = Math.max(size.y, 0.001);
+      const scale = 1.82 / height;
+      gltf.scene.scale.setScalar(scale);
+      gltf.scene.updateMatrixWorld(true);
+      const scaledBox = new THREE.Box3().setFromObject(gltf.scene);
+      const center = scaledBox.getCenter(new THREE.Vector3());
+      gltf.scene.position.set(-center.x, -scaledBox.min.y, -center.z);
+      gltf.scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      if (gltf.animations.length > 0) {
+        modelMixer = new THREE.AnimationMixer(gltf.scene);
+        const runClip = gltf.animations[0].clone();
+        runClip.tracks = runClip.tracks.filter((track) =>
+          !(track.name.includes('Hips') && track.name.endsWith('.position'))
+        );
+        modelAction = modelMixer.clipAction(runClip);
+        modelAction.play();
+      }
+      modelRootBone = gltf.scene.getObjectByName('Hips') ?? null;
+      if (modelRootBone) modelRootRestPosition.copy(modelRootBone.position);
+    },
+    undefined,
+    (error) => console.error('[enemy] Failed to load GLB model:', error),
+  );
   // Fine procedural surface variation keeps the close silhouette from reading as clean toy plastic.
   const skinCanvas = document.createElement('canvas'); skinCanvas.width = 256; skinCanvas.height = 256;
   const skinCtx = skinCanvas.getContext('2d')!; skinCtx.fillStyle = '#b8b0a7'; skinCtx.fillRect(0, 0, 256, 256);
@@ -431,6 +475,7 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   const hair = new THREE.MeshPhysicalMaterial({ color: 0x111216, map: hairTexture, roughness: 0.74, metalness: 0, clearcoat: 0.1, clearcoatRoughness: 0.44 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.62, emissive: 0x120404, emissiveIntensity: 0.2 });
   const root = new THREE.Group(); g.add(root);
+  root.visible = false;
   const torso = new THREE.Group(); torso.position.y = 1.28; root.add(torso);
   const part = (parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
     const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.castShadow = true; p.receiveShadow = true; parent.add(p); return p;
@@ -598,6 +643,9 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
     const walking = speed > 0.15 && !movement.isTraversingTunnel();
     const sense = brain.getLastSense();
     const seesPlayer = Boolean(sense?.canSeePlayer && !sense.playerHidden);
+    if (modelAction) modelAction.timeScale = seesPlayer ? 1 : 0.45;
+    modelMixer?.update(dt);
+    if (modelRootBone) modelRootBone.position.copy(modelRootRestPosition);
     const baseYaw = movement.getYaw();
     if (seesPlayer && !lastSeen) {
       noticeDelay = 1.25 + Math.random() * 0.55;
