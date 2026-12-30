@@ -23,6 +23,7 @@ import { createHud } from '../ui/hud';
 import { createMenu } from '../ui/menu';
 import { createDiary } from '../ui/diary';
 import { createStats } from '../ui/stats';
+import { createJumpscare } from '../ui/jumpscare';
 import { crazy } from '../platform/crazy';
 import { createTestEnemy } from '../enemy/testEnemy';
 import { createEnemy, onEnemyProximity } from '../enemy/brain';
@@ -87,6 +88,7 @@ export async function startGame() {
     menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
   });
   const bats = createBats(scene, camera);
+  const scare = createJumpscare(scene, camera, renderer.domElement);
   const nightClock = createClock();
   const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics);
   const enemy = TEST_ENEMY ? createTestEnemy(scene) : realEnemy;
@@ -119,16 +121,19 @@ export async function startGame() {
     const use = input.takeUse();
     if (start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
       nightClock.update(dt);
-      player.update(dt);
+      const stuck = scare(dt, player.state.hidden);
+      if (stuck) { input.lookX = input.lookY = 0; }
+      else player.update(dt);
       const p = player.state.position;
-      const texts = [map.update(dt, p, use), shed(p, use), pump(p, use),
+      // no interaction while stuck
+      const texts = stuck ? [] : [map.update(dt, p, use), shed(p, use), pump(p, use),
         control(p, use), mirror(p, use), rides(p, use), tunnels(p, use),
         gates(p, use), diary.update(dt, p, use), hiding(use)];
       hud.prompt(texts.find(t => t) ?? '');
       pump.update(dt);
       control.update(dt);
       mirror.update(dt, p);
-      enemy?.(dt, player.state);
+      if (!stuck) enemy?.(dt, player.state); // enemy waits, so the scare is fair
       rides.update(dt, p, realEnemy?.movement.getPosition());
       const distToCarousel = Math.hypot(p.x - RIDE_POSITIONS.carousel.x, p.z - RIDE_POSITIONS.carousel.z);
       audio.update({
