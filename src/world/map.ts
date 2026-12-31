@@ -1,16 +1,21 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../shared/config';
-import { emit } from '../shared/events';
+import { emit, on } from '../shared/events';
 import type { HideSpot, Vec3 } from '../shared/types';
 import { breakTiling, pbr } from './textures';
+import { modelUrl, loadModel as loadSharedModel } from './models';
 import { applyBoxUvScale, createScatter, rng, tint, type InstanceTransform } from './instancing';
 
 import { SIDE_PATHS, onPath } from './path';
 
 export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   const P = CONFIG.park;
+  const modelLoader = new GLTFLoader();
+  const loadedModels = new Map<string, THREE.Object3D>();
+  const pendingModelPositions = new Map<string, THREE.Vector3[]>();
   const { scatter, at, atS } = createScatter(scene);
   const uneven = (x: number, z: number, offset: number) => {
     const value = Math.sin(x * 127.1 + z * 311.7 + offset * 74.7) * 43758.5453;
@@ -47,8 +52,8 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   path.normalMap!.repeat.set(2, 70);
   path.roughnessMap!.repeat.set(2, 70);
 
-  const solid = (x: number, y: number, z: number, w: number, h: number, d: number) =>
-    physics.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z));
+  const solid = (x: number, y: number, z: number, w: number, h: number, d: number, groups = 0xFFFFFFFF) =>
+    physics.createCollider(RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, y, z).setCollisionGroups(groups));
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(x, y, z);
@@ -56,8 +61,85 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     scene.add(mesh);
     return mesh;
   };
-  const box = (m: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, collide = true) => {
-    if (collide) solid(x, y, z, w, h, d);
+  const loadModel = (
+    url: string,
+    position: THREE.Vector3,
+    targetWidth: number,
+    targetHeight: number,
+    rotationY = 0,
+  ) => {
+    const key = `${url}|${targetWidth}|${targetHeight}|${rotationY}`;
+    const attach = (source: THREE.Object3D, at: THREE.Vector3) => {
+      const placement = new THREE.Group();
+      placement.position.copy(at);
+      placement.add(source.clone(true));
+      scene.add(placement);
+    };
+    const loaded = loadedModels.get(key);
+    if (loaded) {
+      attach(loaded, position);
+      return;
+    }
+    const waiting = pendingModelPositions.get(key);
+    if (waiting) {
+      waiting.push(position.clone());
+      return;
+    }
+    pendingModelPositions.set(key, [position.clone()]);
+    const filename = url.replace(/^\/?models\//, '');
+    modelLoader.load(modelUrl(filename), gltf => {
+      const model = gltf.scene;
+      model.rotation.y = rotationY;
+      model.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(model);
+      const size = bounds.getSize(new THREE.Vector3());
+      const scale = Math.min(targetWidth / Math.max(size.x, size.z, 0.001), targetHeight / Math.max(size.y, 0.001));
+      model.scale.setScalar(scale);
+      model.updateMatrixWorld(true);
+      bounds.setFromObject(model);
+      const center = bounds.getCenter(new THREE.Vector3());
+      model.position.add(new THREE.Vector3(-center.x, -bounds.min.y, -center.z));
+      model.traverse(object => {
+        if (object instanceof THREE.Mesh) object.castShadow = object.receiveShadow = true;
+      });
+      loadedModels.set(key, model);
+      for (const at of pendingModelPositions.get(key) ?? []) attach(model, at);
+      pendingModelPositions.delete(key);
+    }, undefined, error => {
+      const failedPositions = pendingModelPositions.get(key) ?? [];
+      pendingModelPositions.delete(key);
+      console.error(`[map] Failed to load model ${url}:`, error);
+      if (url.includes('footpath')) {
+        for (const at of failedPositions) {
+          const fallback = new THREE.Mesh(
+            new THREE.BoxGeometry(targetWidth, 0.08, Math.max(1.1, targetWidth * 0.28)),
+            trail,
+          );
+          applyBoxUvScale(fallback.geometry, trail);
+          fallback.position.copy(at);
+          fallback.rotation.y = rotationY;
+          fallback.castShadow = fallback.receiveShadow = true;
+          scene.add(fallback);
+        }
+      }
+    });
+  };
+  const addFootpathRun = (x: number, z: number, length: number, width: number, alongX: boolean) => {
+    const segmentLength = width * (21.15 / 6.02);
+    const count = Math.max(1, Math.ceil(length / (segmentLength * 0.9)));
+    for (let i = 0; i < count; i += 1) {
+      const along = (i - (count - 1) / 2) * length / count;
+      loadModel(
+        '/models/footpath.glb',
+        new THREE.Vector3(x + (alongX ? along : 0), 0.01, z + (alongX ? 0 : along)),
+        segmentLength,
+        0.8,
+        alongX ? 0 : Math.PI / 2,
+      );
+    }
+  };
+  const box = (m: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number, collide = true, groups = 0xFFFFFFFF) => {
+    if (collide) solid(x, y, z, w, h, d, groups);
     const geometry = new THREE.BoxGeometry(w, h, d);
     applyBoxUvScale(geometry, m);
     return add(geometry, m, x, y, z);
@@ -66,8 +148,9 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     material: THREE.Material, x: number, y: number, z: number,
     w: number, h: number, d: number, collide = false,
     rotation: { ry?: number; rz?: number; color?: THREE.ColorRepresentation } = {},
+    groups = 0xFFFFFFFF,
   ): void {
-    if (collide) solid(x, y, z, w, h, d);
+    if (collide) solid(x, y, z, w, h, d, groups);
     const key = `${material.id}:${w},${h},${d}`;
     let batch = boxBatches.get(key);
     if (!batch) {
@@ -85,9 +168,9 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   // ground and paths
   add(new THREE.PlaneGeometry(P * 2, P * 2), grass, 0, 0, 0).rotation.x = -Math.PI / 2;
   solid(0, -0.5, 0, P * 2, 1, P * 2);
-  box(path, 0, 0.01, 0, 4, 0.02, P * 2, false);
-  box(path, 0, 0.012, 0, 4, 0.02, P * 2, false).rotation.y = Math.PI / 2;
-  SIDE_PATHS.forEach((s, i) => box(trail, s.x, 0.014 + i * 0.0005, s.z, s.w, 0.02, s.d, false));
+  addFootpathRun(0, 0, P * 2, 4, true);
+  addFootpathRun(0, 0, P * 2, 4, false);
+  SIDE_PATHS.forEach(s => addFootpathRun(s.x, s.z, Math.max(s.w, s.d), Math.min(s.w, s.d), s.w >= s.d));
 
   // fence with spikes and two park gates
   const bars: InstanceTransform[] = [], tips: InstanceTransform[] = [];
@@ -116,90 +199,293 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   scatter(new THREE.ConeGeometry(0.07, 0.25, 6), iron, tips);
   for (const s of [-P, P]) {
     solid(s, 1.5, 0, 0.3, 3, P * 2);
-    solid(0, 1.5, s, P * 2, 3, 0.3);
+    solid(-(P + 3) / 2, 1.5, s, P - 3, 3, 0.3);
+    solid((P + 3) / 2, 1.5, s, P - 3, 3, 0.3);
     for (const y of [0.4, 2.3]) {
       ibox(iron, s, y, 0, 0.1, 0.1, P * 2);
-      ibox(iron, 0, y, s, P * 2, 0.1, 0.1);
+      ibox(iron, -(P + 3) / 2, y, s, P - 3, 0.1, 0.1);
+      ibox(iron, (P + 3) / 2, y, s, P - 3, 0.1, 0.1);
     }
-    for (const gx of [-2.6, 2.6]) {
-      ibox(brick, gx, 1.8, s, 0.8, 3.6, 0.8);
-      ibox(stone, gx, 3.7, s, 1, 0.2, 1);
-    }
-    for (let x = -2; x <= 2; x += 0.25) ibox(iron, x, 1.5, s, 0.06, 3, 0.06);
-    add(new THREE.TorusGeometry(2.6, 0.08, 8, 32, Math.PI), iron, 0, 3.6, s);
   }
 
   // Structural walls, unique roofs/gables, and hinged door leaves stay individual.
   // houses with double gates facing +z
-  const doors: { x: number; z: number; open: boolean; a: number; col: RAPIER.Collider; leaves: THREE.Group[] }[] = [];
-  const leafGeo = new THREE.BoxGeometry(0.68, 2.38, 0.08);
-  const strapGeo = new THREE.BoxGeometry(0.62, 0.09, 0.12);
-  const ringGeo = new THREE.TorusGeometry(0.07, 0.015, 8, 16);
+  const doors: {
+    x: number; z: number; open: boolean; cctv: boolean;
+    leaves: Array<{ group: THREE.Group; body: RAPIER.RigidBody; joint: RAPIER.RevoluteImpulseJoint; side: number; unlockedLimitsSet: boolean }>;
+  }[] = [];
+  let cctvAccess = false;
+  let cctvDoorOpened = false;
+  on('puzzleSolved', ({ reward }) => { if (reward === 'cctvAccess') cctvAccess = true; });
+  const houseLights: Array<{ light: THREE.PointLight; x: number; z: number; style: number; bulb?: THREE.Mesh }> = [];
+  const leafGeo = new THREE.BoxGeometry(0.62, 2.24, 0.08);
+  const strapGeo = new THREE.BoxGeometry(0.56, 0.08, 0.11);
+  const ringGeo = new THREE.TorusGeometry(0.065, 0.015, 8, 16);
   const pane = new THREE.MeshStandardMaterial({ color: 0x0a0d14, emissive: 0x3a2808, roughness: 0.2 });
 
-  function house(x: number, z: number, w: number, d: number, wall: THREE.Material) {
+  const HOUSE_FRAME_GROUPS = (0x0004 << 16) | 0xFFFF;
+  const DOOR_LEAF_GROUPS = (0x0002 << 16) | (0xFFFF & ~0x0004);
+
+  const BUILDING_NAMES = ['GARDEN SHED', 'PUMP HOUSE', 'CONTROL ROOM', 'MIRROR HOUSE', 'CCTV ROOM'];
+  const makeBuildingSign = (label: string): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 112;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#241c15'; ctx.fillRect(0, 0, 512, 112);
+    ctx.strokeStyle = '#6f5c41'; ctx.lineWidth = 8; ctx.strokeRect(6, 6, 500, 100);
+    ctx.fillStyle = '#e5d9bc'; ctx.font = 'bold 46px Georgia';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 58);
+    return new THREE.CanvasTexture(canvas);
+  };
+
+  const cctvLenses: Array<{ lensMat: THREE.MeshBasicMaterial; halo: THREE.Sprite; group: THREE.Group }> = [];
+  let activeCctvIndex = -1;
+  on('cctvAlert', ({ cameraIndex, active }) => {
+    activeCctvIndex = active ? cameraIndex : -1;
+    cctvLenses.forEach((entry, idx) => {
+      const isAlert = active && idx === cameraIndex;
+      entry.lensMat.color.setHex(isAlert ? 0xff1e1e : 0x263238);
+      entry.halo.visible = isAlert;
+    });
+  });
+  const redLensCanvas = document.createElement('canvas');
+  redLensCanvas.width = redLensCanvas.height = 64;
+  const rlg = redLensCanvas.getContext('2d')!;
+  const rlGrad = rlg.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rlGrad.addColorStop(0, 'rgba(255,30,30,1)');
+  rlGrad.addColorStop(0.45, 'rgba(255,20,20,0.45)');
+  rlGrad.addColorStop(1, 'rgba(255,0,0,0)');
+  rlg.fillStyle = rlGrad; rlg.fillRect(0, 0, 64, 64);
+  const redLensTexture = new THREE.CanvasTexture(redLensCanvas);
+
+  const mountCctvCamera = (cx: number, cy: number, cz: number, ry: number) => {
+    const group = new THREE.Group();
+    group.position.set(cx, cy, cz);
+    group.rotation.y = ry;
+    const camModel = loadSharedModel('cctv', 0.36);
+    group.add(camModel);
+    const lensMat = new THREE.MeshBasicMaterial({ color: 0x263238, fog: false });
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), lensMat);
+    lens.position.set(0, 0.16, 0.24);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: redLensTexture, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    halo.position.copy(lens.position);
+    halo.scale.setScalar(0.85);
+    halo.visible = false;
+    group.add(lens, halo);
+    scene.add(group);
+    cctvLenses.push({ lensMat, halo, group });
+  };
+
+  // CCTV cameras on North and South gates (indices 0 & 1 match CCTV Room monitors)
+  mountCctvCamera(2.35, 3.2, -P + 0.55, Math.PI * 0.12);
+  mountCctvCamera(-2.35, 3.2, P - 0.55, Math.PI + Math.PI * 0.12);
+
+  function house(x: number, z: number, w: number, d: number, wall: THREE.Material, style: number) {
     const h = 3, t = 0.25, side = (w - 1.4) / 2, front = z + d / 2;
+    box(stone, x, 0.02, z, w + 0.35, 0.04, d + 0.35, true, HOUSE_FRAME_GROUPS);
+    box(wood, x, 0.04, z, w - 0.45, 0.08, d - 0.45, true, HOUSE_FRAME_GROUPS);
+    box(wood, x, 2.88, z, w - 0.35, 0.14, d - 0.35, false);
     box(wall, x, h / 2, z - d / 2, w, h, t);
     box(wall, x - w / 2, h / 2, z, t, h, d);
     box(wall, x + w / 2, h / 2, z, t, h, d);
     for (const s of [-1, 1]) {
       const wx = x + s * (0.7 + side / 2);
-      box(wall, wx, h / 2, front, side, h, t);
+      box(wall, wx, h / 2, front, side, h, t, true, HOUSE_FRAME_GROUPS);
       ibox(stone, wx, 0.2, front, side + 0.1, 0.4, t + 0.15);
       ibox(pane, wx, 1.7, front + 0.14, 1, 0.9, 0.04);
+      ibox(new THREE.MeshStandardMaterial({ color: 0x50606a, transparent: true, opacity: 0.28, roughness: 0.12 }), wx, 1.7, front + 0.17, 0.76, 0.68, 0.025);
       for (const y of [1.22, 1.7, 2.18]) ibox(wood, wx, y, front + 0.18, 1.14, 0.07, 0.07);
       for (const o of [-0.53, 0, 0.53]) ibox(wood, wx + o, 1.7, front + 0.18, 0.07, 1, 0.07);
       for (const cz of [z - d / 2, front]) ibox(stone, x + s * w / 2, h / 2, cz, 0.4, h, 0.4);
       ibox(stone, x + s * 0.8, 1.25, front, 0.2, 2.5, 0.4);
     }
-    ibox(wall, x, 2.7, front, 1.4, 0.6, t, true);
-    ibox(stone, x, 2.5, front, 1.8, 0.2, 0.42);
-    ibox(stone, x, 0.04, front + 0.5, 2, 0.08, 0.8);
+    ibox(wall, x, 2.7, front, 1.4, 0.6, t, true, {}, HOUSE_FRAME_GROUPS);
+    ibox(stone, x, 2.48, front + 0.06, 1.84, 0.2, 0.42);
+    const signBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.15, 0.46),
+      new THREE.MeshBasicMaterial({ map: makeBuildingSign(BUILDING_NAMES[style] ?? 'BUILDING') }),
+    );
+    signBoard.position.set(x, 2.86, front + 0.17);
+    scene.add(signBoard);
+    mountCctvCamera(x + 1.25, 2.68, front + 0.28, -0.18);
+    for (const s of [-1, 1]) {
+      const jambX = x + s * 0.76;
+      ibox(stone, jambX, 1.24, front + 0.08, 0.16, 2.32, 0.34);
+      ibox(wood, jambX, 2.48, front + 0.1, 0.2, 0.18, 0.38);
+    }
+    box(stone, x, 0.03, front + 0.12, 1.68, 0.06, 0.48, true, HOUSE_FRAME_GROUPS);
 
     const half = w / 2 + 0.4, angle = Math.atan(1.6 / half);
-    for (const s of [-1, 1])
-      box(wood, x + s * half / 2, h + 0.8, z, Math.hypot(half, 1.6), 0.14, d + 0.7, false).rotation.z = -s * angle;
+    const roofMat = style === 0 ? pbr(0x261a14, 0x5a3c2a, 'rust', 1, 0.85, 3, { seed: 45, weather: 0.9 }) : wood;
+    for (const s of [-1, 1]) {
+      box(roofMat, x + s * half / 2, h + 0.8, z, Math.hypot(half, 1.6), 0.2, d + 0.85, false).rotation.z = -s * angle;
+      for (let row = 0; row < 5; row += 1) {
+        const roofX = x + s * (0.6 + row * (half - 0.6) / 4);
+        ibox(roofMat, roofX, h + 1.48 - row * 0.31, z, 0.52, 0.12, d + 0.82, false);
+      }
+      if (style === 0) {
+        ibox(leaf, x + s * 1.1, h + 1.28, z + 0.6, 0.9, 0.06, 1.1, false, { rz: -s * angle });
+      }
+      const gutter = add(new THREE.CylinderGeometry(0.055, 0.055, d + 0.7, 8), iron, x + s * half, h + 0.02, z);
+      gutter.rotation.x = Math.PI / 2;
+      for (const dz of [-d / 2 - 0.25, d / 2 + 0.25]) {
+        const downspout = add(new THREE.CylinderGeometry(0.035, 0.035, 2.55, 6), iron, x + s * half, 1.55, z + dz);
+        downspout.castShadow = true;
+      }
+    }
     const tri = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, 1.55)]);
     const gable = new THREE.ExtrudeGeometry(tri, { depth: 0.2, bevelEnabled: false });
     for (const gz of [z - d / 2 - 0.1, front - 0.1]) add(gable, wall, x, h, gz);
     ibox(brick, x + w / 4, h + 1.5, z - d / 4, 0.5, 1.4, 0.5);
 
+    const detail = pbr(0x201b15, 0x67513a, style === 3 ? 'rust' : 'wood', 1, 0.92, 2, { seed: 801 + style * 37, weather: 0.7 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x111820, roughness: 0.75, emissive: 0x10151a });
+    if (style === 0) {
+      // Shed: workbench against back wall, shelves flush on right wall, pots, cobwebs & floor leaves.
+      box(wood, x - 0.4, 0.86, z - d / 2 + 0.52, 2.8, 0.14, 0.68);
+      for (const dx of [-1.25, 1.25]) box(wood, x - 0.4 + dx, 0.43, z - d / 2 + 0.52, 0.12, 0.86, 0.56);
+      const shelfX = x + w / 2 - 0.3;
+      for (const y of [1.15, 1.75]) box(wood, shelfX, y, z - 0.8, 0.32, 0.08, 2.0);
+      for (let i = 0; i < 3; i += 1) {
+        const pot = add(new THREE.CylinderGeometry(0.18, 0.12, 0.26, 10), detail, shelfX, 1.32, z - 1.45 + i * 0.62);
+        pot.castShadow = true;
+      }
+      const cobwebMat = new THREE.MeshBasicMaterial({ color: 0xa8a498, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false });
+      for (const cx of [-1, 1]) {
+        const web = new THREE.Mesh(new THREE.CircleGeometry(0.42, 3), cobwebMat);
+        web.position.set(x + cx * (w / 2 - 0.42), 2.52, z - d / 2 + 0.16);
+        web.rotation.z = cx > 0 ? Math.PI * 0.25 : Math.PI * 0.75;
+        scene.add(web);
+      }
+      for (let i = 0; i < 6; i += 1) {
+        ibox(leaf, x - 1.5 + (i % 3) * 1.1, 0.085, z - 0.2 + Math.floor(i / 3) * 0.8, 0.2, 0.015, 0.14, false, { ry: i * 1.1 });
+      }
+    } else if (style === 1) {
+      // Pump house: tank along left wall, wet puddle sheen & clean back wall for the valve puzzle.
+      const tank = add(new THREE.CylinderGeometry(0.58, 0.58, 1.8, 16), iron, x - w / 2 + 0.8, 0.98, z + 0.8);
+      tank.castShadow = tank.receiveShadow = true;
+      const floorPuddle = new THREE.Mesh(
+        new THREE.CircleGeometry(1.4, 16),
+        new THREE.MeshPhysicalMaterial({ color: 0x101c22, roughness: 0.08, metalness: 0.15, clearcoat: 0.9, transparent: true, opacity: 0.65 }),
+      );
+      floorPuddle.rotation.x = -Math.PI / 2;
+      floorPuddle.position.set(x + 0.4, 0.086, z + 0.6);
+      scene.add(floorPuddle);
+    } else if (style === 2) {
+      // Control room: keep the front wall completely clear for the breaker panel and wiring diagram.
+      for (const cy of [2.1, 2.35]) {
+        const conduit = add(new THREE.CylinderGeometry(0.03, 0.03, w - 1.0, 6), iron, x, cy, z - d / 2 + 0.16);
+        conduit.rotation.z = Math.PI / 2;
+      }
+      const scorch = new THREE.Mesh(new THREE.CircleGeometry(0.32, 12), new THREE.MeshBasicMaterial({ color: 0x0b0908, transparent: true, opacity: 0.65 }));
+      scorch.position.set(x - 0.05, 1.45, z - d / 2 + 0.17);
+      scene.add(scorch);
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.07, 0.1), new THREE.MeshBasicMaterial({ color: 0xc9ecff }));
+      tube.position.set(x, 2.75, z);
+      scene.add(tube);
+      box(iron, x + w / 2 - 0.42, 1.35, z - d / 2 + 0.22, 0.44, 1.6, 0.22);
+      for (let i = 0; i < 4; i += 1) ibox(dark, x + w / 2 - 0.42, 0.85 + i * 0.3, z - d / 2 + 0.36, 0.2, 0.12, 0.04);
+      // Small side desk moved away from the breaker wall.
+      box(wood, x - w / 2 + 0.65, 0.78, z + 0.4, 0.72, 0.12, 1.8);
+      for (const dz of [-0.7, 0.7]) box(wood, x - w / 2 + 0.65, 0.39, z + 0.4 + dz, 0.62, 0.78, 0.1);
+    } else if (style === 3) {
+      // Mirror house: dusty velvet curtains cleanly between the 6 mirror frames and cracked floor seams.
+      const curtainMat = new THREE.MeshStandardMaterial({ color: 0x451216, roughness: 0.96 });
+      for (let i = 0; i < 5; i += 1) {
+        ibox(curtainMat, x - 3.4 + i * 1.7, 1.25, z - d / 2 + 0.44, 0.2, 2.32, 0.14);
+      }
+      for (let i = 0; i < 4; i += 1) ibox(iron, x - 1.3 + i * 0.65, 0.085, z + 0.65, 0.05, 0.012, 1.25, false, { rz: (i % 2 ? 1 : -1) * 0.025 });
+    } else if (style === 4) {
+      // CCTV room: corkboard with park photos/redacted memo, desk lamp, and tangled cable runs.
+      const cork = box(detail, x - w / 2 + 0.16, 1.6, z, 0.06, 1.0, 1.5, false);
+      cork.castShadow = false;
+      for (let i = 0; i < 4; i += 1) {
+        ibox(new THREE.MeshBasicMaterial({ color: i === 2 ? 0xd8c8a0 : 0x8f9499 }), x - w / 2 + 0.2, 1.45 + (i % 2) * 0.32, z - 0.4 + i * 0.26, 0.02, 0.22, 0.18, false);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        ibox(iron, x - 1.2 + i * 1.1, 0.65, z - 2.6, 0.04, 1.1, 0.04, false, { rz: (i - 1) * 0.22 });
+      }
+      const lampShade = add(new THREE.ConeGeometry(0.18, 0.16, 10), iron, x + 1.2, 1.3, z - 2.2);
+      lampShade.castShadow = true;
+    }
+
+    const lightColor = style === 3 ? 0xb3261e : style === 2 ? 0xcfe8ff : 0xffcfa0;
+    const interiorLight = new THREE.PointLight(lightColor, 0, 13, 1.6);
+    interiorLight.position.set(x, 2.45, z);
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.06, 8, 6),
+      new THREE.MeshBasicMaterial({ color: lightColor }),
+    );
+    bulb.position.set(x, 2.58, z);
+    scene.add(interiorLight, bulb);
+    houseLights.push({ light: interiorLight, x, z, style, bulb });
+
     const leaves = [-1, 1].map(s => {
       const g = new THREE.Group();
-      g.position.set(x + s * 0.7, 1.21, front);
+      g.position.set(x + s * 0.7, 1.22, front);
       const panel = new THREE.Mesh(leafGeo, wood);
       panel.position.x = -s * 0.35;
-      for (const y of [-0.8, 0, 0.8]) {
+      panel.castShadow = panel.receiveShadow = true;
+      for (const y of [-0.75, 0, 0.75]) {
         const strap = new THREE.Mesh(strapGeo, iron);
         strap.position.y = y;
         panel.add(strap);
       }
       const ring = new THREE.Mesh(ringGeo, iron);
-      ring.position.set(-s * 0.22, -0.15, 0.08);
+      ring.position.set(-s * 0.2, -0.1, 0.07);
       panel.add(ring);
       g.add(panel);
       scene.add(g);
-      return g;
+      const body = physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(x + s * 0.35, 1.22, front)
+        .setAngularDamping(2.2)
+        .setLinearDamping(2.2));
+      physics.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.31, 1.12, 0.04)
+          .setDensity(1.1)
+          .setFriction(0.2)
+          .setCollisionGroups(DOOR_LEAF_GROUPS),
+        body,
+      );
+      const anchor = physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(x + s * 0.7, 1.22, front));
+      const joint = physics.createImpulseJoint(
+        RAPIER.JointData.revolute({ x: 0, y: 0, z: 0 }, { x: s * 0.35, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }),
+        anchor, body, true,
+      ) as RAPIER.RevoluteImpulseJoint;
+      const lockedCctv = style === 4 && !cctvAccess;
+      if (lockedCctv) joint.setLimits(0, 0);
+      else joint.setLimits(s > 0 ? -1.65 : -0.05, s > 0 ? 0.05 : 1.65);
+      joint.configureMotorPosition(0, lockedCctv ? 80 : 38, lockedCctv ? 12 : 8.5);
+      return { group: g, body, joint, side: s, unlockedLimitsSet: !lockedCctv };
     });
-    doors.push({ x, z: front, open: false, a: 0, col: solid(x, 1.2, front, 1.4, 2.4, 0.15), leaves });
+    doors.push({ x, z: front, open: false, leaves, cctv: style === 4 });
   }
-  CONFIG.houses.forEach(({ x, z, w, d }, i) => house(x, z, w, d, i === 1 || i === 2 ? brick : wood));
+  const shedPaint = pbr(0x1e2c1b, 0x45583a, 'paint', 1, 0.94, 3, { tileM: 1.5, seed: 44, weather: 0.85 });
+  const concreteWall = pbr(0x232729, 0x50585a, 'stone', 2, 0.92, 4, { tileM: 1.6, seed: 46, weather: 0.85 });
+  CONFIG.houses.forEach(({ x, z, w, d }, i) => house(x, z, w, d, i === 0 ? shedPaint : i === 1 ? concreteWall : i === 2 ? brick : wood, i));
 
-  // hide spots: shed, control room, mirror house
-  const hideSpots: HideSpot[] = [0, 2, 3].map(i => ({
-    x: CONFIG.houses[i].x,
-    z: CONFIG.houses[i].z - CONFIG.houses[i].d / 2 + 0.7,
-  }));
-  for (const s of hideSpots) ibox(wood, s.x + 1.6, 1, s.z, 0.9, 2, 0.7, true);
+  // hide spots: keep clear of all puzzle walls (side walls in Shed, Control, Mirror, CCTV)
+  const hideSpots: HideSpot[] = [0, 2, 3, 4].map(i => {
+    const h = CONFIG.houses[i];
+    if (i === 0) return { x: h.x + h.w / 2 - 0.55, z: h.z + 1.1 };
+    if (i === 3) return { x: h.x + h.w / 2 - 0.55, z: h.z + 1.4 };
+    return { x: h.x + 2.6, z: h.z + 1.4 };
+  });
+  hideSpots.forEach(s => {
+    ibox(wood, s.x + 0.15, 1, s.z, 0.65, 2, 0.85, true);
+  });
 
   // trees
   const trunks: InstanceTransform[] = [], limbs: InstanceTransform[] = [], crowns: InstanceTransform[] = [];
+  const treePositions: Array<{ x: number; z: number }> = [];
   for (let tries = 0; trunks.length < 280 && tries < 5000; tries++) {
     const x = (Math.random() - 0.5) * (P * 2 - 3), z = (Math.random() - 0.5) * (P * 2 - 3);
     if (Math.abs(x) < 4.5 || Math.abs(z) < 4.5 || Math.hypot(x, z) < 14) continue;
     if (CONFIG.houses.some(house => Math.abs(x - house.x) < house.w / 2 + 5 && Math.abs(z - house.z) < house.d / 2 + 5)) continue;
     if (Math.abs(x - 14) < 4 && z < -33 && z > -52) continue; // tunnel area
     if (onPath(x, z, 2)) continue;
+    treePositions.push({ x, z });
     const s = 0.8 + Math.random() * 0.6, r = Math.random() * 6;
     const trunkTint = new THREE.Color(0.9 + (s - 0.8) * 0.12, 0.9 + r / 6 * 0.12, 0.9 + (1.4 - s) * 0.1);
     trunks.push({ m: at(x, 1.6 * s, z, s, r), color: trunkTint });
@@ -236,20 +522,10 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   scatter(new THREE.CylinderGeometry(0.03, 0.1, 1.8, 6).translate(0, 0.9, 0), bark, limbs);
   scatter(crown, leaf, crowns);
 
-  // Existing benches keep their positions and collision, with separated, weathered boards.
+  // Imported bench models keep the existing positions and collision.
   for (const [index, [x, z]] of [[3, 10.2], [-3, -20], [30, 3], [-42, -3]].entries()) {
-    const benchTint = () => tint(Math.random, 0.16);
     solid(x, 0.5, z, 1.8, 0.1, 0.55);
-    for (let plank = 0; plank < 3; plank += 1) {
-      const offset = (plank - 1) * 0.17;
-      ibox(wood, x, 0.5 + (plank === 1 && index === 2 ? -0.035 : 0), z + offset, 1.78, 0.085, 0.13, false,
-        { rz: plank === 1 && index === 2 ? -0.035 : 0, color: benchTint() });
-      if (!(index === 2 && plank === 1)) {
-        ibox(wood, x, 0.66 + plank * 0.19, z + 0.3 + (plank === 2 && index === 3 ? -0.06 : 0), 1.78, 0.13, 0.075, false,
-          { rz: plank === 2 && index === 3 ? -0.08 : 0, color: benchTint() });
-      }
-    }
-    for (const s of [-0.8, 0.8]) ibox(iron, x + s, 0.27, z, 0.1, 0.54, 0.5, false, { color: tint(Math.random, 0.14) });
+    loadModel('/models/bench__park_-_14mb.glb', new THREE.Vector3(x, 0, z), 1.8, 1.1, index % 2 ? Math.PI : 0);
   }
 
   // pole lights
@@ -288,6 +564,9 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     const s = i % 2 ? 1 : -1;
     lamp(s * 2.8, n, -s, 0);
     lamp(n, s * 2.8, 0, -s);
+    if (i % 4 === 1) {
+      mountCctvCamera(s * 2.8, 3.35, n, s > 0 ? -Math.PI / 2 : Math.PI / 2);
+    }
   }
   for (const h of CONFIG.houses) // lamps along the side paths
     for (let t = 8; t < Math.abs(h.x) - 6; t += 10) lamp(Math.sign(h.x) * t, h.z + h.d / 2 + 1, 0, 1);
@@ -456,7 +735,14 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     if (source === 'player') priorPlayer = current; else priorEntity = current;
   }
 
-  function update(dt: number, p: Vec3, use: boolean, entityPosition?: Vec3): string {
+  function update(
+    dt: number,
+    p: Vec3,
+    use: boolean,
+    entityPosition?: Vec3,
+    enemyPositions: Vec3[] = [],
+    onDoorCreak?: () => void,
+  ): string {
     lampTime += dt;
     waterTime += dt;
     puddleMaterial.uniforms.uTime.value = waterTime;
@@ -464,6 +750,23 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     rippleAges[0] += dt; rippleAges[1] += dt;
     const dist = (q: THREE.Vector3) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
     const near = [...lamps].sort((a, b) => dist(a) - dist(b));
+    for (const entry of houseLights) {
+      const distance = Math.hypot(entry.x - p.x, entry.z - p.z);
+      const base = distance < 15 ? 8.5 * THREE.MathUtils.clamp(1 - (distance - 4) / 11, 0, 1) : 0;
+      const flicker = (entry.style === 1 || entry.style === 2)
+        ? (Math.sin(lampTime * 19 + entry.x) > 0.93 ? 0.35 : 0.92 + Math.sin(lampTime * 7) * 0.08)
+        : 1;
+      entry.light.intensity = base * flicker;
+      if (entry.style === 0 && entry.bulb) {
+        const sway = Math.sin(lampTime * 1.9) * 0.14;
+        entry.light.position.x = entry.x + sway;
+        entry.bulb.position.x = entry.x + sway;
+      }
+    }
+    if (activeCctvIndex >= 0 && cctvLenses[activeCctvIndex]) {
+      const pulse = 0.72 + 0.38 * Math.sin(lampTime * 10);
+      cctvLenses[activeCctvIndex].halo.scale.setScalar(0.85 * pulse);
+    }
     const entityGap = entityPosition ? Math.hypot(entityPosition.x - p.x, entityPosition.z - p.z) : Infinity;
     const encounter = 1 - THREE.MathUtils.smoothstep(entityGap, 5, 24);
     lampFlickers.forEach((flicker, index) => {
@@ -509,23 +812,116 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     (splashes.material as THREE.PointsMaterial).opacity = Math.min(0.7, loudestSplash * 2.4);
     let text = '';
     for (const d of doors) {
-      const gap = Math.hypot(d.x - p.x, d.z - p.z);
-      if (gap < 2.2) {
-        if (use && !(d.open && gap < 0.9)) {
-          d.open = !d.open;
-          d.col.setEnabled(!d.open);
+      if (d.cctv && cctvAccess) {
+        for (const leaf of d.leaves) {
+          if (!leaf.unlockedLimitsSet) {
+            leaf.unlockedLimitsSet = true;
+            leaf.joint.setLimits(leaf.side > 0 ? -1.65 : -0.05, leaf.side > 0 ? 0.05 : 1.65);
+          }
         }
-        text = d.open ? 'Press E to close the gate' : 'Press E to open the gate';
       }
-      d.a = THREE.MathUtils.damp(d.a, d.open ? 1.8 : 0, 5, dt);
-      d.leaves.forEach((door, i) => (door.rotation.y = (i ? 1 : -1) * d.a));
+      const gap = Math.hypot(d.x - p.x, d.z - p.z);
+      if (gap < 1.8) {
+        if (d.cctv && !cctvAccess) {
+          text = 'The CCTV room keypad is dark. Find the anomalous mirror first.';
+        } else if (use) {
+          d.open = !d.open;
+          onDoorCreak?.();
+          for (const leaf of d.leaves) {
+            leaf.body.wakeUp();
+            leaf.joint.configureMotorPosition(d.open ? -leaf.side * 1.55 : 0, 38, 8.5);
+          }
+          if (d.cctv && d.open && !cctvDoorOpened) {
+            cctvDoorOpened = true;
+            emit('cctvRoomOpened', { position: { x: d.x, y: 0, z: d.z } });
+          }
+        }
+        if (!d.cctv || cctvAccess) text = d.open ? 'Press E to close the door' : 'Press E to open the door';
+      }
+      if (!d.open && (!d.cctv || cctvAccess) && enemyPositions.some(ep => Math.hypot(d.x - ep.x, d.z - ep.z) < 2.2)) {
+        d.open = true;
+        onDoorCreak?.();
+        for (const leaf of d.leaves) {
+          leaf.body.wakeUp();
+          leaf.joint.configureMotorPosition(-leaf.side * 1.55, 38, 8.5);
+        }
+      }
+      d.leaves.forEach(leaf => {
+        const rotation = leaf.body.rotation();
+        leaf.group.rotation.y = Math.atan2(2 * (rotation.w * rotation.y + rotation.x * rotation.z), 1 - 2 * (rotation.y * rotation.y + rotation.z * rotation.z));
+      });
+    }
+    for (const prop of dynamicProps) {
+      if (prop.cooldown > 0) prop.cooldown = Math.max(0, prop.cooldown - dt);
+      const pos = prop.body.translation();
+      const rot = prop.body.rotation();
+      prop.mesh.position.set(pos.x, pos.y, pos.z);
+      prop.mesh.quaternion.set(rot.x, rot.y, rot.z, rot.w);
+      const vel = prop.body.linvel();
+      const speed = Math.hypot(vel.x, vel.y, vel.z);
+      const delta = speed - prop.lastSpeed;
+      prop.lastSpeed = speed;
+      if (delta > 1.2 && prop.cooldown <= 0) {
+        prop.cooldown = 0.7;
+        emit('playerNoise', {
+          position: { x: pos.x, y: pos.y, z: pos.z },
+          loudness: THREE.MathUtils.clamp(delta * 0.28, 0.3, 1.1),
+        });
+      }
     }
     return text;
+  }
+  const dynamicProps: Array<{ body: RAPIER.RigidBody; mesh: THREE.Mesh; lastSpeed: number; cooldown: number }> = [];
+  const propSpots: Array<{ x: number; z: number; kind: 'crate' | 'can' | 'bottle' | 'pot' }> = [
+    { x: 4.5, z: 11.2, kind: 'can' },
+    { x: -2.2, z: -18.5, kind: 'bottle' },
+    { x: -4.2, z: -19.5, kind: 'crate' },
+    { x: 28.5, z: 3.4, kind: 'can' },
+    { x: 31.2, z: 2.2, kind: 'pot' },
+    { x: -40.5, z: -2.5, kind: 'bottle' },
+    { x: -30.5, z: -22.2, kind: 'pot' },
+    { x: -33.6, z: -22.4, kind: 'crate' },
+    { x: 32.5, z: -29.8, kind: 'can' },
+    { x: 35.6, z: -29.8, kind: 'bottle' },
+    { x: 30.5, z: 34.2, kind: 'crate' },
+    { x: 33.4, z: 34.2, kind: 'can' },
+    { x: -34.5, z: 37.2, kind: 'pot' },
+    { x: -37.5, z: 37.2, kind: 'bottle' },
+    { x: -12.4, z: -43.8, kind: 'can' },
+    { x: -15.6, z: -43.8, kind: 'crate' },
+  ];
+  const canMat = new THREE.MeshStandardMaterial({ color: 0x7e8388, metalness: 0.72, roughness: 0.35 });
+  const bottleMat = new THREE.MeshStandardMaterial({ color: 0x2f5a3e, roughness: 0.22, transparent: true, opacity: 0.85 });
+  const potMat = pbr(0x3a241a, 0x7a4b34, 'stone', 1, 0.94, 2, { seed: 911 });
+  for (const spot of propSpots) {
+    const isCrate = spot.kind === 'crate';
+    const isPot = spot.kind === 'pot';
+    const halfH = isCrate ? 0.22 : isPot ? 0.18 : 0.11;
+    const body = physics.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic()
+        .setTranslation(spot.x, halfH + 0.02, spot.z)
+        .setLinearDamping(0.35)
+        .setAngularDamping(0.55),
+    );
+    const collider = isCrate
+      ? RAPIER.ColliderDesc.cuboid(0.24, halfH, 0.24).setDensity(1.4).setFriction(0.8)
+      : RAPIER.ColliderDesc.cylinder(halfH, isPot ? 0.14 : 0.065).setDensity(0.9).setFriction(0.75);
+    physics.createCollider(collider, body);
+    const geo = isCrate
+      ? new THREE.BoxGeometry(0.48, 0.44, 0.48)
+      : isPot
+        ? new THREE.CylinderGeometry(0.16, 0.11, 0.36, 10)
+        : new THREE.CylinderGeometry(0.06, 0.06, 0.22, 8);
+    const mesh = new THREE.Mesh(geo, isCrate ? wood : isPot ? potMat : spot.kind === 'bottle' ? bottleMat : canMat);
+    mesh.position.set(spot.x, halfH + 0.02, spot.z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+    dynamicProps.push({ body, mesh, lastSpeed: 0, cooldown: 0 });
   }
   addGroundDecor();
   for (const batch of boxBatches.values()) scatter(batch.geometry, batch.material, batch.items);
 
-  return { hideSpots, update };
+  return { hideSpots, treePositions, update };
 
   function addGroundDecor(): void {
     const random = rng(0x71a551);
