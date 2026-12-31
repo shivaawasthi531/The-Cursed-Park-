@@ -89,7 +89,7 @@ export class GameClock {
       this.elapsedRealSeconds = maxElapsed;
     }
 
-    this.currentHourFloat = this.elapsedRealSeconds / this.hourSeconds;
+    this.currentHourFloat = this.elapsedToHour(this.elapsedRealSeconds);
 
     const newIntHour = Math.floor(this.currentHourFloat + 1e-9);
     while (this.lastEmittedHour < newIntHour && this.lastEmittedHour < this.endHour) {
@@ -114,7 +114,7 @@ export class GameClock {
   jumpToHour(targetHour: number): void {
     const clamped = Math.max(0, Math.min(this.endHour, targetHour));
     if (clamped < this.currentHourFloat) this.reset();
-    const targetElapsed = clamped * this.hourSeconds;
+    const targetElapsed = this.hourToElapsed(clamped);
     const needed = Math.max(0, targetElapsed - this.elapsedRealSeconds);
     const prevPaused = this.paused;
     const prevScale = this.timeScale;
