@@ -117,7 +117,7 @@ export class PumpValvePuzzle {
     if (this.solved) {
       return {
         outcome: 'already-solved',
-        message: 'Tunnel already drained',
+        message: 'Pump redirected to the Control Room',
         progress: this.solution.length,
         total: this.solution.length,
       };
@@ -168,7 +168,7 @@ export class PumpValvePuzzle {
       this.onSolved();
       return {
         outcome: 'solved',
-        message: 'The tunnel is draining!',
+        message: 'Pump redirected to Control Room! Short circuits prevented and door lock released.',
         progress: this.solution.length,
         total: this.solution.length,
       };
@@ -255,7 +255,7 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
   });
   const pressureByValve = PUMP_VALVES.map(def => 18 + puzzle.solution.indexOf(def.id) * 17 + Math.floor(Math.random() * 5));
 
-  // Back wall order plaque inside pump house (x=34, z=-36.82 facing +z)
+  // Mount PSI plaque cleanly on the unobstructed right wall facing inward (-X).
   const plaque = new THREE.Mesh(
     new THREE.PlaneGeometry(5.2, 1.25),
     new THREE.MeshBasicMaterial({ map: makePressurePlaque(pressureByValve) }),
