@@ -31,6 +31,9 @@ export class Player {
   private flickerRemaining = 0;
   private flickerStrength = 1;
   private blackoutRemaining = 0;
+  private stamina = 1;
+  private staminaRest = 0;
+  private exhausted = false;
   private lastAppliedMovement = { x: 0, z: 0 };
   private lastCollisionCount = 0;
 
@@ -46,11 +49,11 @@ export class Player {
     this.ctrl.enableSnapToGround(0.22);
     this.ctrl.setApplyImpulsesToDynamicBodies(true);
     camera.rotation.order = 'YXZ';
-    this.flashlight = new THREE.SpotLight(0xb9cce5, 42, 27, 0.34, 0.72, 1.8);
-    this.flashlight.position.set(0.22, -0.16, -0.38);
+    this.flashlight = new THREE.SpotLight(0xf3ebd8, 72, 36, 0.46, 0.55, 1.3);
+    this.flashlight.position.set(0.2, -0.14, -0.35);
     this.flashlight.castShadow = false;
     const target = new THREE.Object3D();
-    target.position.set(0.22, -0.16, -1.4);
+    target.position.set(0, -0.02, -8);
     camera.add(this.flashlight, target);
     this.flashlight.target = target;
     this.torchModel = loadModel('flashlight', 0.36, model => {
