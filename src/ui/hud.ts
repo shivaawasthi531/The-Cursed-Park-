@@ -208,9 +208,39 @@ export function createHud() {
     if (lastSelect) renderSlots();
   });
 
-  on('hourChanged', ({ hour }) => (clock.textContent = `${hour || 12}:00 a.m.`));
+  let lastClockText = '12:00 a.m.';
+  on('hourChanged', ({ hour }) => {
+    lastClockText = `${hour || 12}:00 a.m.`;
+    clock.textContent = lastClockText;
+  });
   return {
     prompt(text: string) { if (info.textContent !== text) info.textContent = text; },
+    setClock(text: string, evil: boolean) {
+      if (text !== lastClockText) {
+        lastClockText = text;
+        clock.textContent = text;
+      }
+      if (evil) {
+        const pulse = 0.72 + 0.28 * Math.sin(performance.now() * 0.008);
+        clock.style.color = '#ff3b30';
+        clock.style.textShadow = `0 0 ${Math.round(10 + pulse * 10)}px rgba(255,30,30,0.85),0 2px 6px #000`;
+        clock.style.opacity = String(0.8 + pulse * 0.2);
+      } else {
+        clock.style.color = '#dfe6ff';
+        clock.style.textShadow = '0 1px 4px #000';
+        clock.style.opacity = '1';
+      }
+    },
+    stamina(value: number, exhausted: boolean) {
+      const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+      staminaFill.style.width = `${pct}%`;
+      staminaTrack.style.opacity = value < 0.995 || exhausted ? '0.95' : '0.32';
+      if (exhausted || value < 0.25) {
+        staminaFill.style.background = 'linear-gradient(90deg,#a82a24,#e3574a)';
+      } else {
+        staminaFill.style.background = 'linear-gradient(90deg,#c9a24b,#ebd07d)';
+      }
+    },
     items(list: string[], selected: HeldItem, select: (item: HeldItem) => void) {
       lastList = list;
       lastSelected = selected;
