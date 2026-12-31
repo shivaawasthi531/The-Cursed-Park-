@@ -76,6 +76,7 @@ export function createCctvRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   let codeSpotted = false;
   let keyTaken = false;
   let totalTime = 0;
+  let renderCooldown = 0;
   let activeCam = 0;
   let checkingTimer = 0;
   let alertActive = false;
@@ -98,10 +99,10 @@ export function createCctvRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer
   // Grounded wooden code board near the main north path (visible to Cam 4, never floating in mid-air).
   const cabinetCode = `${100 + Math.floor(Math.random() * 899)}`;
   const codePost = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 1.5, 0.14),
+    new THREE.BoxGeometry(0.14, 1.07, 0.14),
     new THREE.MeshStandardMaterial({ color: 0x3b2c1d, roughness: 0.92 }),
   );
-  codePost.position.set(-4.6, 0.75, -18);
+  codePost.position.set(-4.6, 0.535, -18);
   scene.add(codePost);
   const codeBoard = new THREE.Mesh(
     new THREE.BoxGeometry(1.5, 0.76, 0.1),
