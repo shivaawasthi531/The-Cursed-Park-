@@ -143,7 +143,7 @@ export function createHud() {
   const el = (id: string) => document.getElementById(id)!;
   const clock = el('clock'), info = el('info'), start = el('start');
   clock.textContent = '12:00 a.m.';
-  start.innerHTML = '<h1>The Cursed Park</h1><p>WASD move, Shift run, C crouch, E use, F torch, G drop, 1–5 or Q switch item, J diary, M map, P pause.</p>';
+  start.innerHTML = '<h1>The Cursed Park</h1><p>WASD move, Shift run, C crouch, E use, F torch, G drop, 1–4 or Q switch item, J diary, M map, P pause.</p>';
 
   const wrap = document.createElement('div');
   wrap.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;z-index:9;font:11px Georgia,serif';
@@ -152,9 +152,18 @@ export function createHud() {
   label.textContent = 'INVENTORY';
   label.style.cssText = 'color:#d9ccb2cc;letter-spacing:0.14em;font-size:10px;text-shadow:0 1px 3px #000';
 
+  const staminaTrack = document.createElement('div');
+  staminaTrack.style.cssText =
+    'width:220px;height:6px;border-radius:99px;background:#17130fcc;border:1px solid #594b34;' +
+    'overflow:hidden;opacity:0.45;transition:opacity 0.25s ease;box-shadow:0 1px 4px rgba(0,0,0,0.6)';
+  const staminaFill = document.createElement('div');
+  staminaFill.style.cssText =
+    'width:100%;height:100%;background:linear-gradient(90deg,#c9a24b,#ebd07d);transition:width 0.08s linear';
+  staminaTrack.append(staminaFill);
+
   const bag = document.createElement('div');
   bag.style.cssText = 'display:flex;gap:6px;padding:5px 7px;background:#12100dcc;border:1px solid #594b34;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.6)';
-  wrap.append(label, bag);
+  wrap.append(staminaTrack, label, bag);
   document.body.append(wrap);
 
   const iconUrls: Partial<Record<HeldItem, string>> = {};
