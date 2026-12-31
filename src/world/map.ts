@@ -799,13 +799,14 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
         flicker.next = 1.4 + Math.random() * 4.8;
       }
       const halo = lampHalos[index];
-      halo.material.opacity = 0.56 * flicker.strength;
+      halo.material.opacity = parkLightsOn ? 0.56 * flicker.strength : 0;
     });
     lights.forEach((l, i) => {
-      const lampIndex = lamps.indexOf(near[i]);
+      const lampIndex = nearIndices[i] ?? 0;
+      const lampPos = lamps[lampIndex];
       const flicker = lampFlickers[lampIndex];
-      l.position.copy(near[i]);
-      (puddleMaterial.uniforms.uLampPositions.value as THREE.Vector3[])[i].copy(near[i]);
+      l.position.copy(lampPos);
+      (puddleMaterial.uniforms.uLampPositions.value as THREE.Vector3[])[i].copy(lampPos);
       const pulse = 0.91 + Math.sin(lampTime * (2.1 + i * 0.17) + i * 2.7) * 0.035 + Math.sin(lampTime * 5.8 + i) * 0.018;
       l.intensity = 16 * pulse * flicker.strength;
       l.color.copy(lampWarm).lerp(lampCool, encounter * 0.42);
