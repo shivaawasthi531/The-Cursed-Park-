@@ -4,25 +4,69 @@ export class Input {
   private stick = { x: 0, z: 0 };
   private turn = { x: 0, z: 0 };
   private used = false;
+  private torchToggle = false;
+  private dropRequested = false;
+  private started = false;
+  private lockRequestFailed = false;
+  private touch: boolean;
+  private canvas: HTMLElement;
 
   constructor(canvas: HTMLElement, start: HTMLElement) {
-    const touch = matchMedia('(pointer: coarse)').matches;
-    addEventListener('keydown', e => {
-      this.keys.add(e.code);
+    this.touch = matchMedia('(pointer: coarse)').matches;
+    this.canvas = canvas;
+    const movementKeys: Record<string, string> = {
+      w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD',
+    };
+    window.addEventListener('keydown', e => {
+      const code = e.code || movementKeys[e.key.toLowerCase()];
+      if (code) this.keys.add(code);
+      const keyCode = movementKeys[e.key.toLowerCase()];
+      if (keyCode) this.keys.add(keyCode);
       if (e.code === 'KeyE' && !e.repeat) this.used = true;
-    });
-    addEventListener('keyup', e => this.keys.delete(e.code));
-    addEventListener('blur', () => this.keys.clear());
-    const lock = () => { if (!touch) canvas.requestPointerLock(); };
+      if (e.code === 'KeyF' && !e.repeat) this.torchToggle = true;
+      if (e.code === 'KeyG' && !e.repeat) this.dropRequested = true;
+    }, { capture: true });
+    window.addEventListener('keyup', e => {
+      this.keys.delete(e.code);
+      const keyCode = movementKeys[e.key.toLowerCase()];
+      if (keyCode) this.keys.delete(keyCode);
+    }, { capture: true });
+    window.addEventListener('blur', () => this.keys.clear());
+    const lock = () => this.requestMouseLock();
     start.addEventListener('click', () => {
+      this.started = true;
       start.style.display = 'none';
       lock();
-      if (touch) this.createTouchUi(canvas);
+      if (this.touch) this.createTouchUi(canvas);
     }, { once: true });
     canvas.addEventListener('click', lock);
+    document.addEventListener('pointerlockerror', () => { this.lockRequestFailed = true; });
     addEventListener('mousemove', e => {
       if (document.pointerLockElement) { this.lookX += e.movementX; this.lookY += e.movementY; }
     });
+  }
+
+  requestMouseLock(): void {
+    if (this.touch || document.pointerLockElement) return;
+    this.lockRequestFailed = false;
+    try {
+      const request = this.canvas.requestPointerLock();
+      void request?.catch(() => { this.lockRequestFailed = true; });
+    } catch {
+      this.lockRequestFailed = true;
+    }
+  }
+
+  requestMouseLockWithRetry(): void {
+    this.requestMouseLock();
+    window.setTimeout(() => {
+      if (!document.pointerLockElement) this.requestMouseLock();
+    }, 1300);
+  }
+
+  pointerHint(): string {
+    return this.started && !this.touch && !document.pointerLockElement && this.lockRequestFailed
+      ? 'Click to capture mouse' : '';
   }
 
   private createTouchUi(canvas: HTMLElement) {
@@ -73,6 +117,7 @@ export class Input {
     button('DUCK', 96, 162, () => { if (!this.keys.delete('KeyC')) this.keys.add('KeyC'); });
     button('MAP', 30, 162, () => press('KeyM'));
     button('DIARY', 160, 168, () => press('KeyJ'));
+    button('ITEM', 30, 224, () => press('KeyQ'));
 
     let last = performance.now();
     const rotate = (now: number) => { // right stick turns the camera
@@ -85,10 +130,13 @@ export class Input {
     requestAnimationFrame(rotate);
   }
 
-  private k(c: string) { return this.keys.has(c) ? 1 : 0; }
-  get moveX() { return this.k('KeyD') - this.k('KeyA') + this.stick.x; }
-  get moveZ() { return this.k('KeyS') - this.k('KeyW') + this.stick.z; }
+  private k(...codes: string[]) { return codes.some(code => this.keys.has(code)) ? 1 : 0; }
+  get moveX() { return this.k('KeyD', 'ArrowRight') - this.k('KeyA', 'ArrowLeft') + this.stick.x; }
+  get moveZ() { return this.k('KeyS', 'ArrowDown') - this.k('KeyW', 'ArrowUp') + this.stick.z; }
   get run() { return this.keys.has('ShiftLeft'); }
   get crouch() { return this.keys.has('KeyC'); }
   takeUse() { const u = this.used; this.used = false; return u; }
+  takeTorchToggle() { const toggle = this.torchToggle; this.torchToggle = false; return toggle; }
+  takeDrop() { const drop = this.dropRequested; this.dropRequested = false; return drop; }
+  heldKeys() { return [...this.keys].sort(); }
 }
