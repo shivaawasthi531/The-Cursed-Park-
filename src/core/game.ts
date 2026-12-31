@@ -38,7 +38,7 @@ export async function startGame() {
   ]);
   await load();
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
   renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.2;
@@ -88,8 +88,10 @@ export async function startGame() {
   const { createAudio, AUDIO_CONFIG } = audioModule;
   const { createEnemy, onEnemyProximity } = enemyModule;
   const { createTestEnemy } = testEnemyModule;
+  let lastEnemyDanger = 0;
   onEnemyProximity(({ distance }) => {
     const danger = THREE.MathUtils.clamp(1 - distance / GRADE.dangerRange, 0, 1);
+    lastEnemyDanger = danger;
     grade.setDanger(danger);
     player?.setEncounterDanger(danger);
   });
