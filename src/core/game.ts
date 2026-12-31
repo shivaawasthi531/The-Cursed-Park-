@@ -326,10 +326,8 @@ export async function startGame() {
           : 'walk',
       ), undefined);
       safe('park map', () => parkMap.update(p, rides.controller.getLastEnemyReveal(), realEnemy?.movement.getPosition(), camera.rotation.y), undefined);
-      safe('CCTV render', () => cctv.update(dt), undefined);
-      safe('tunnel physics', () => tunnels.update(dt), undefined);
+      safe('CCTV render', () => cctv.update(dt, p), undefined);
       safe('gate physics', () => gates.update(dt), undefined);
-      safe('bats', () => bats(dt), undefined);
     } else {
       safe('audio idle', () => audio.setMovement('idle'), undefined);
     }
@@ -340,6 +338,7 @@ export async function startGame() {
       entry.mesh.quaternion.set(rot.x, rot.y, rot.z, rot.w);
     }
     safe('lighting', () => lighting.update(dt), undefined);
+    safe('subtitles', () => subtitles.update(dt), undefined);
     safe('sky', () => sky(dt, camera.position), undefined);
     safe('grade render', () => grade.render(dt), undefined);
     safe('stats', () => stats.end(), undefined);
