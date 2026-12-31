@@ -46,10 +46,10 @@ export function createSky(scene: THREE.Scene) {
   scene.add(sky, light, new THREE.HemisphereLight(0x242e46, 0x070a08, 0.38));
 
   const map = glow('140,160,200');
-  const puffs = Array.from({ length: 45 }, () => {
+  const puffs = Array.from({ length: 24 }, () => {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, opacity: 0 }));
     s.position.set((Math.random() - 0.5) * 44, 0.6 + Math.random() * 1.4, (Math.random() - 0.5) * 44);
-    s.scale.set(9, 3.4, 1);
+    s.scale.set(11, 3.4, 1);
     scene.add(s);
     return s;
   });
