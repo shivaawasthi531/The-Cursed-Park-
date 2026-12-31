@@ -51,7 +51,8 @@ export class GameClock {
   private finished = false;
 
   constructor(options: ClockOptions = {}) {
-    this.hourSeconds = options.hourSeconds ?? CONFIG.hourSeconds;
+    this.hourSeconds = options.hourSeconds ?? 120;
+    this.evilHourSeconds = options.evilHourSeconds ?? 240;
     this.evilHour = options.evilHour ?? CONFIG.evilHour;
     this.endHour = options.endHour ?? CONFIG.endHour;
     this.timeScale = options.timeScale ?? 1;
@@ -59,11 +60,31 @@ export class GameClock {
     this.emitTimeUp = options.emitTimeUp ?? (() => emit('timeUp', {}));
   }
 
+  private getEvilStartElapsed(): number {
+    return this.evilHour * this.hourSeconds;
+  }
+
+  private getTotalDuration(): number {
+    const evilSpan = Math.max(0, this.endHour - this.evilHour);
+    return this.getEvilStartElapsed() + evilSpan * this.evilHourSeconds;
+  }
+
+  private elapsedToHour(elapsed: number): number {
+    const evilStart = this.getEvilStartElapsed();
+    if (elapsed <= evilStart) return elapsed / this.hourSeconds;
+    return this.evilHour + (elapsed - evilStart) / this.evilHourSeconds;
+  }
+
+  private hourToElapsed(hour: number): number {
+    if (hour <= this.evilHour) return hour * this.hourSeconds;
+    return this.getEvilStartElapsed() + (hour - this.evilHour) * this.evilHourSeconds;
+  }
+
   update(realDeltaSeconds: number): void {
     if (this.paused || this.finished || realDeltaSeconds <= 0) return;
 
     this.elapsedRealSeconds += realDeltaSeconds * this.timeScale;
-    const maxElapsed = this.endHour * this.hourSeconds;
+    const maxElapsed = this.getTotalDuration();
     if (this.elapsedRealSeconds >= maxElapsed) {
       this.elapsedRealSeconds = maxElapsed;
     }
