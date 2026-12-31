@@ -363,21 +363,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
     );
   };
 
-  // 3. Toy Train (East-West rails across z = 4)
-  const trackLen = RIDE_POSITIONS.trainEast.x - RIDE_POSITIONS.trainWest.x;
-  const track = new THREE.Mesh(
-    new THREE.BoxGeometry(trackLen, 0.08, 1.1),
-    rustedMetal,
-  );
-  track.position.set(0, 0.04, RIDE_POSITIONS.trainWest.z);
-  scene.add(track);
-
-  const trainMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(2.6, 1.1, 1.1),
-    fadedBlue,
-  );
-  trainMesh.position.set(RIDE_POSITIONS.trainWest.x, 0.6, RIDE_POSITIONS.trainWest.z);
-  scene.add(trainMesh);
+  // Toy train removed.
 
   // 4. Swings (East-South plaza)
   const swingGroup = new THREE.Group();
@@ -397,6 +383,12 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
     rideWood,
   );
   seat.position.y = -2.2;
+  const ropeGeo = new THREE.CylinderGeometry(0.018, 0.018, 2.2, 6);
+  for (const rx of [-0.46, 0.46]) {
+    const rope = new THREE.Mesh(ropeGeo, frameMat);
+    rope.position.set(rx, -1.1, 0);
+    swingPivot.add(rope);
+  }
   swingPivot.add(seat);
   swingGroup.add(swingPivot);
   scene.add(swingGroup);
@@ -404,8 +396,6 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const interact = (p: Vec3, use: boolean): string => {
     const nearFerris = Math.hypot(RIDE_POSITIONS.ferris.x - p.x, RIDE_POSITIONS.ferris.z - p.z) < 5.5;
     const nearCarousel = Math.hypot(RIDE_POSITIONS.carousel.x - p.x, RIDE_POSITIONS.carousel.z - p.z) < 5.5;
-    const nearTrainW = Math.hypot(RIDE_POSITIONS.trainWest.x - p.x, RIDE_POSITIONS.trainWest.z - p.z) < 3.0;
-    const nearTrainE = Math.hypot(RIDE_POSITIONS.trainEast.x - p.x, RIDE_POSITIONS.trainEast.z - p.z) < 3.0;
 
     if (!controller.isPowered()) {
       if (nearFerris || nearCarousel || nearTrainW || nearTrainE) {
