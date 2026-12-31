@@ -155,6 +155,8 @@ export class Player {
         viewmodel = loadModel(modelName, item === 'hammer' ? 0.42 : 0.15, model => {
           model.traverse(object => {
             if (!(object instanceof THREE.Mesh)) return;
+            object.castShadow = false;
+            object.receiveShadow = false;
             const materials = Array.isArray(object.material) ? object.material : [object.material];
             materials.forEach(material => { material.fog = false; });
           });
@@ -205,12 +207,12 @@ export class Player {
     if (this.blackoutRemaining > 0) this.blackoutRemaining = Math.max(0, this.blackoutRemaining - dt);
     const torchActive = this.heldItem === 'torch' && this.torchOn && this.blackoutRemaining <= 0;
     this.flashlight.visible = torchActive;
-    this.beam.visible = torchActive;
-    this.flashlight.intensity = torchActive ? (42 - this.encounterDanger * 5) * this.flickerStrength : 0;
+    this.beam.visible = false;
+    this.flashlight.intensity = torchActive ? (72 - this.encounterDanger * 8) * this.flickerStrength : 0;
     this.flashlight.color.setRGB(
-      0.72 - this.encounterDanger * 0.12,
-      0.81 - this.encounterDanger * 0.04,
-      0.98,
+      0.95 - this.encounterDanger * 0.14,
+      0.92 - this.encounterDanger * 0.1,
+      0.84 + this.encounterDanger * 0.08,
     );
     (this.beam.material as THREE.MeshBasicMaterial).opacity = torchActive ? 0.018 * this.flickerStrength : 0;
     if (this.torchGlow) this.torchGlow.visible = torchActive;
