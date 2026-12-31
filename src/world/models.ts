@@ -1,14 +1,41 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+THREE.Cache.enabled = true;
+
 const loader = new GLTFLoader();
-const templates = new Map<string, Promise<THREE.Object3D | null>>();
+const rawTemplates = new Map<string, Promise<THREE.Object3D | null>>();
+const normalizedTemplates = new Map<string, THREE.Object3D>();
 
 export function modelUrl(name: string): string {
   const file = name.endsWith('.glb') ? name : `${name}.glb`;
   const configuredBase = import.meta.env?.BASE_URL ?? '/';
   const base = configuredBase.endsWith('/') ? configuredBase : `${configuredBase}/`;
   return `${base}models/${file}`;
+}
+
+function getNormalizedTemplate(name: string, path: string, targetHeight: number, raw: THREE.Object3D): THREE.Object3D {
+  const key = `${path}|${targetHeight}`;
+  const cached = normalizedTemplates.get(key);
+  if (cached) return cached;
+  const template = raw.clone(true);
+  template.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(template);
+  const size = bounds.getSize(new THREE.Vector3());
+  const ref = (name === 'old_lock_and_key' || name === 'rusty_lock_free' || name === 'flashlight')
+    ? Math.max(size.x, size.y, size.z, 0.001)
+    : Math.max(size.y, 0.001);
+  template.scale.setScalar(targetHeight / ref);
+  template.updateMatrixWorld(true);
+  bounds.setFromObject(template);
+  const center = bounds.getCenter(new THREE.Vector3());
+  template.position.set(-center.x, -bounds.min.y, -center.z);
+  template.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.castShadow = object.receiveShadow = true;
+  });
+  normalizedTemplates.set(key, template);
+  return template;
 }
 
 /** Return a usable placeholder immediately, then replace it with a cached, normalized GLB clone. */
