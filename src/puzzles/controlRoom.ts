@@ -202,12 +202,12 @@ function makeWiringDiagram(solution: readonly number[]): THREE.CanvasTexture {
   ctx.fillStyle = '#e4d5ae'; ctx.fillRect(0, 0, 440, 310);
   ctx.strokeStyle = '#392d20'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, 430, 300);
   ctx.fillStyle = '#241b12'; ctx.font = 'bold 22px Georgia'; ctx.textAlign = 'center';
-  ctx.fillText('FLIP BREAKERS IN ORDER (1 → 4)', 210, 34);
+  ctx.fillText('FLIP BREAKERS IN ORDER (1 → 5)', 220, 34);
   ctx.font = '14px sans-serif'; ctx.fillStyle = '#5c2419';
-  ctx.fillText('Wait 4s before flipping Mirror Wing', 210, 56);
-  const colors = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a'];
+  ctx.fillText('Park Lights coil turns on ALL park lamps', 220, 56);
+  const colors = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a', '#e8c66a'];
   solution.forEach((id, step) => {
-    const y = 92 + step * 40;
+    const y = 94 + step * 40;
     ctx.strokeStyle = colors[id]; ctx.lineWidth = 8;
     ctx.beginPath(); ctx.moveTo(46, y); ctx.lineTo(330, y); ctx.stroke();
     ctx.fillStyle = '#241b12'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
