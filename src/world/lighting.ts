@@ -41,7 +41,6 @@ const DEFAULT_LAMPS: LampSpec[] = [
   { position: { x: 2.8, y: 3.2, z: 9 }, color: 0xffa640, intensity: 18, distance: 16, mode: 'gentle' },
   { position: { x: 34, y: 2.5, z: -34 }, color: 0xffb866, intensity: 20, distance: 14, mode: 'failing' }, // Pump house interior
   { position: { x: 34, y: 3.1, z: -29.5 }, color: 0xff9e3d, intensity: 16, distance: 15, mode: 'gentle' }, // Pump house door
-  { position: { x: 14, y: 2.6, z: -34.5 }, color: 0xff8c42, intensity: 15, distance: 14, mode: 'failing' }, // Flooded tunnel mouth
   { position: { x: -32, y: 3.0, z: -22 }, color: 0xffa640, intensity: 16, distance: 15, mode: 'steady' }, // Garden shed
   { position: { x: 0, y: 3.2, z: 0 }, color: 0xffb055, intensity: 18, distance: 18, mode: 'gentle' }, // Park crossroad
   { position: { x: -14, y: 2.6, z: -48 }, color: 0xffb866, intensity: 15, distance: 12, mode: 'failing' }, // CCTV room
@@ -117,6 +116,7 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
 
   let currentHour = 0;
   let isEvilHour = false;
+  let parkLightsOn = false;
   let elapsed = 0;
   let danger = 0;
   let dangerTarget = 0;
@@ -146,6 +146,8 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
 
   if (options.subscribeToEvents !== false) {
     on('hourChanged', ({ hour }) => applyHourMood(hour));
+    on('lightsRestored', () => { parkLightsOn = true; });
+    on('puzzleSolved', ({ reward }) => { if (reward === 'power') parkLightsOn = true; });
   }
 
   applyHourMood(0);
@@ -176,7 +178,7 @@ export function createLighting(scene: THREE.Scene, options: LightingOptions = {}
           isEvilHour,
           s.stutterDip,
         );
-        s.light.intensity = s.baseIntensity * mult * (1 - danger * 0.12);
+        s.light.intensity = parkLightsOn ? s.baseIntensity * mult * (1 - danger * 0.12) : 0;
 
         if (isEvilHour) {
           scratchColor.copy(s.baseColor).lerp(evilLampTint, 0.42);
