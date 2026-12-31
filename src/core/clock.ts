@@ -20,14 +20,16 @@ export interface ClockOptions {
 export function formatHour(hourFloat: number): string {
   const totalMinutes = Math.max(0, Math.floor(hourFloat * 60 + 1e-6));
   const rawHour = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
+  // Display in 10-minute increments (12:00, 12:10, 12:20, ... 4:00).
+  const minutes = Math.floor((totalMinutes % 60) / 10) * 10;
   const displayHour = rawHour % 12 === 0 ? 12 : rawHour % 12;
   return `${displayHour}:${minutes.toString().padStart(2, '0')} a.m.`;
 }
 
 /**
- * Night Clock for "The Cursed Park" (12:00 a.m. -> 4:00 a.m.).
- * Uses CONFIG.hourSeconds (1 game hour = 3 real minutes).
+ * Night Clock for "The Cursed Park" (12:00 a.m. -> 4:00 a.m., 10 real minutes total):
+ * - 12:00 a.m. -> 3:00 a.m. takes 6 real minutes (120s per game hour)
+ * - 3:00 a.m. -> 4:00 a.m. takes 4 real minutes (240s — the intense final hour)
  *
  * Emits via shared event bus (`src/shared/events.ts`):
  * - `hourChanged` with `{ hour }` on each hour boundary (1, 2, 3, 4)
@@ -35,6 +37,7 @@ export function formatHour(hourFloat: number): string {
  */
 export class GameClock {
   private readonly hourSeconds: number;
+  private readonly evilHourSeconds: number;
   private readonly evilHour: number;
   private readonly endHour: number;
   private readonly emitHourChanged: (hour: number) => void;
