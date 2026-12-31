@@ -156,6 +156,7 @@ export class ControlRoomPuzzle {
     }
     this.consecutiveSparks = 0;
     this.states[breakerId] = true;
+    if (breakerId === 4) emit('lightsRestored', {});
 
     const active = this.getActiveCount();
     if (active === this.states.length) {
@@ -196,10 +197,10 @@ export class ControlRoomPuzzle {
  * (center: x=32, z=30, width=7, depth=6, front door at z=33, hide locker at x=33.6, z=27.7).
  */
 function makeWiringDiagram(solution: readonly number[]): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas'); canvas.width = 420; canvas.height = 260;
+  const canvas = document.createElement('canvas'); canvas.width = 440; canvas.height = 310;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#e4d5ae'; ctx.fillRect(0, 0, 420, 260);
-  ctx.strokeStyle = '#392d20'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, 410, 250);
+  ctx.fillStyle = '#e4d5ae'; ctx.fillRect(0, 0, 440, 310);
+  ctx.strokeStyle = '#392d20'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, 430, 300);
   ctx.fillStyle = '#241b12'; ctx.font = 'bold 22px Georgia'; ctx.textAlign = 'center';
   ctx.fillText('FLIP BREAKERS IN ORDER (1 → 4)', 210, 34);
   ctx.font = '14px sans-serif'; ctx.fillStyle = '#5c2419';
