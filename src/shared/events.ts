@@ -3,12 +3,16 @@ export interface Events {
   playerNoise: { position: Vec3; loudness: number };
   playerStep: { position: Vec3; mode: 'crouch' | 'walk' | 'run' };
   playerHidden: { hidden: boolean };
-  playerCaught: {};
+  playerCaught: { enemyId?: string };
   hourChanged: { hour: number };
   timeUp: {};
   puzzleSolved: { reward: string };
-  itemUsed: { item: string };
+  itemUsed: { item: string; target?: string };
   waterSplash: { position: Vec3; source: 'player' | 'entity' };
+  clueFound: { id: string; text: string };
+  cctvRoomOpened: { position: Vec3 };
+  cctvAlert: { cameraIndex: number; active: boolean; position: Vec3 };
+  powerBlackout: { duration: number };
 }
 const map = new Map<keyof Events, ((d: any) => void)[]>();
 export const on = <K extends keyof Events>(k: K, f: (d: Events[K]) => void) => {
