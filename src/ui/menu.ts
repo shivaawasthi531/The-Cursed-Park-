@@ -12,7 +12,7 @@ export function createMenu() {
   };
   return {
     state,
-    pause() {
+    pause(onResume?: () => void) {
       if (state.over || state.paused) return;
       state.paused = true;
       crazy.stop();
@@ -20,7 +20,7 @@ export function createMenu() {
         state.paused = false;
         el.style.display = 'none';
         crazy.start();
-        document.querySelector('canvas')!.click();
+        onResume?.();
       });
     },
     end(title: string) {
