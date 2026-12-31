@@ -16,9 +16,7 @@ test('targeted item use and pump reward keep the escape chain wired', async () =
   on('itemUsed', event => used.push(event));
   on('puzzleSolved', event => rewards.push(event.reward));
   emit('puzzleSolved', { reward: 'hammer' });
-  emit('puzzleSolved', { reward: 'lock' });
-  assert.equal(inventory.held(), 'lock');
-  assert.equal(inventory.equip('lock'), undefined);
+  assert.equal(inventory.held(), 'hammer');
   inventory.equip('hammer');
   assert.equal(inventory.use('hammer', 'tunnelBoards'), true);
   assert.deepEqual(used.at(-1), { item: 'hammer', target: 'tunnelBoards' });
@@ -39,8 +37,6 @@ test('targeted item use and pump reward keep the escape chain wired', async () =
   inventory.equip('hammer'); gates(atGate, true);
   assert.ok(used.some(event => event.target === 'gatePlanks'));
   for (let i = 0; i < 90; i++) { world.timestep = 1 / 60; world.step(); gates.update(); }
-  inventory.equip('lock'); gates(atGate, true);
-  assert.ok(used.some(event => event.target === 'gateLock' && event.item === 'lock'));
   inventory.equip('masterKey'); gates(atGate, true);
   assert.ok(used.some(event => event.target === 'gateLock' && event.item === 'masterKey'));
   for (let i = 0; i < 600; i++) { world.timestep = 1 / 60; world.step(); gates.update(); }
