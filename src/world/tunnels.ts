@@ -19,8 +19,8 @@ export function createTunnels(scene: THREE.Scene, physics: RAPIER.World,
   box(brick, 14, 2.7, -42, 2.9, 0.2, 12);
   const boards = [0.5, 1.2, 1.9].map((y, index) => {
     const body = physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(14, y, -36));
-    const collider = physics.createCollider(RAPIER.ColliderDesc.cuboid(1.2, 0.175, 0.06).setDensity(0.9).setFriction(0.82), body);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.35, 0.12), wood);
+    const collider = physics.createCollider(RAPIER.ColliderDesc.cuboid(1.05, 0.16, 0.06).setDensity(0.9).setFriction(0.6), body);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.32, 0.12), wood);
     mesh.position.set(14, y, -36); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
     return { body, collider, mesh, index };
   });
@@ -40,11 +40,13 @@ export function createTunnels(scene: THREE.Scene, physics: RAPIER.World,
     onBreak?.();
     emit('playerNoise', { position, loudness: 1.25 });
     boards.forEach((board, index) => {
+      board.collider.setSensor(true);
       board.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
       board.body.setAngularDamping(0.45);
-      board.body.setLinearDamping(0.12);
-      board.body.applyImpulse({ x: (index - 1) * 0.8, y: -0.45, z: 0.6 }, true);
-      board.body.applyTorqueImpulse({ x: 0.8 * (index - 1), y: 0.4, z: (index % 2 ? 0.8 : -0.8) }, true);
+      board.body.setLinearDamping(0.15);
+      board.body.setTranslation({ x: 14, y: board.body.translation().y, z: -35.6 }, true);
+      board.body.applyImpulse({ x: (index - 1) * 1.1, y: 0.6, z: 2.6 }, true);
+      board.body.applyTorqueImpulse({ x: 1.4, y: (index - 1) * 0.6, z: (index % 2 ? 0.9 : -0.9) }, true);
     });
     dustActive = true;
     for (let i = 0; i < dustCount; i += 1) {
