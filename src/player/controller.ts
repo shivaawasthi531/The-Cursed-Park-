@@ -86,15 +86,16 @@ export class Player {
         object.renderOrder = 10;
       });
       const glow = new THREE.Mesh(
-        new THREE.SphereGeometry(0.018, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xdceaff, fog: false }),
+        new THREE.CircleGeometry(0.028, 12),
+        new THREE.MeshBasicMaterial({ color: 0xfff6dc, fog: false }),
       );
-      glow.position.set(0, 0, -0.12);
+      glow.position.set(0, 0, -0.145);
+      glow.rotation.y = Math.PI;
       glow.visible = this.torchOn;
       this.torchGlow = glow;
       this.torchModel.add(glow);
     });
-    this.torchModel.position.set(0.24, -0.2, -0.4);
+    this.torchModel.position.set(0.28, -0.22, -0.46);
     this.heldModels.set('torch', this.torchModel);
     this.heldModel = this.torchModel;
     camera.add(this.torchModel);
