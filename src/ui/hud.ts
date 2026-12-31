@@ -7,7 +7,6 @@ import { modelUrl } from '../world/models';
 const ITEM_LABELS: Record<HeldItem, string> = {
   torch: 'Torch',
   hammer: 'Hammer',
-  lock: 'Lock',
   masterKey: 'Master Key',
   note: 'Note',
 };
@@ -26,9 +25,6 @@ function makeFallbackIcon(item: HeldItem): string {
   } else if (item === 'hammer') {
     g.fillRect(30, 22, 6, 30);
     g.fillRect(18, 14, 28, 10);
-  } else if (item === 'lock') {
-    g.strokeRect(20, 28, 24, 20);
-    g.beginPath(); g.arc(32, 28, 8, Math.PI, 0); g.stroke();
   } else if (item === 'masterKey') {
     g.strokeStyle = '#e4be5b';
     g.beginPath(); g.arc(22, 32, 8, 0, Math.PI * 2); g.stroke();
@@ -121,7 +117,6 @@ function renderGlbIcons(onReady: (icons: Partial<Record<HeldItem, string>>) => v
   const glbMap: Array<{ item: HeldItem; model: string }> = [
     { item: 'torch', model: 'flashlight' },
     { item: 'hammer', model: 'hammer' },
-    { item: 'lock', model: 'old_lock_and_key' },
   ];
   let remaining = glbMap.length;
   for (const entry of glbMap) {
