@@ -1,6 +1,6 @@
 import { on, emit } from '../shared/events';
 
-export const ITEM_SLOTS = ['torch', 'hammer', 'lock', 'masterKey', 'note'] as const;
+export const ITEM_SLOTS = ['torch', 'hammer', 'masterKey', 'note'] as const;
 export type HeldItem = typeof ITEM_SLOTS[number];
 
 export interface InventoryApi {
@@ -59,7 +59,7 @@ export function createInventory(changed: (items: string[], selected: HeldItem) =
     cycle,
     use(item, target) {
       if (!items.has(item) || held !== item) return false;
-      if (item === 'lock' || item === 'masterKey') items.delete(item);
+      if (item === 'masterKey') items.delete(item);
       emit('itemUsed', { item, target });
       notify();
       return true;
