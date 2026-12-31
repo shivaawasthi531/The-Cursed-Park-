@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { modelUrl } from '../world/models';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG } from '../shared/config';
 import { emit, on } from '../shared/events';
@@ -19,6 +20,8 @@ export interface EnemyProximityPayload {
 }
 
 const proximityListeners = new Set<(payload: EnemyProximityPayload) => void>();
+const proximityByEnemy = new Map<string, EnemyProximityPayload>();
+let nextEnemyId = 1;
 
 /**
  * Subscribe to enemy proximity & footstep updates (decoupled from M1 code).
@@ -35,6 +38,8 @@ export interface EnemyBrainOptions {
   subscribeToEvents?: boolean;
   onStateChange?: (prev: EnemyState, next: EnemyState, reason: string) => void;
   emitPlayerCaught?: () => void;
+  id?: string;
+  speedMultiplier?: number;
 }
 
 /**
@@ -79,6 +84,8 @@ export class EnemyBrain {
   private readonly movement: EnemyMovement;
   private readonly onStateChange?: (prev: EnemyState, next: EnemyState, reason: string) => void;
   private readonly emitPlayerCaught: () => void;
+  private readonly proximityId: string;
+  private readonly speedMultiplier: number;
 
   private state: EnemyState = 'patrol';
   private reason = 'initial patrol';
@@ -103,17 +110,31 @@ export class EnemyBrain {
   private stareTimer = 9;
   private silentMoodTimer = 12;
   private silentApproach = 0;
+  private tensionTimer = 0;
+  private tensionBoost = 1;
 
   constructor(options: EnemyBrainOptions) {
     this.senses = options.senses;
     this.movement = options.movement;
     this.onStateChange = options.onStateChange;
-    this.emitPlayerCaught = options.emitPlayerCaught ?? (() => emit('playerCaught', {}));
+    this.proximityId = options.id ?? `enemy-${nextEnemyId++}`;
+    this.speedMultiplier = options.speedMultiplier ?? 1;
+    this.emitPlayerCaught = options.emitPlayerCaught ?? (() => emit('playerCaught', { enemyId: this.proximityId }));
 
     this.senses.setEnemyPositionProvider(() => this.movement.getPosition());
 
     if (options.subscribeToEvents !== false) {
       on('hourChanged', ({ hour }) => this.setEvilHour(hour >= CONFIG.evilHour));
+      on('playerNoise', ({ position, loudness }) => {
+        if (this.caught || loudness < 1.0) return;
+        this.tensionBoost = Math.min(1.45, Math.max(this.tensionBoost, 1 + (loudness - 0.85) * 0.45));
+        this.tensionTimer = Math.max(this.tensionTimer, 12);
+        if (this.state === 'patrol' || this.state === 'search') {
+          this.lastKnownPosition = { ...position };
+          this.investigateWait = 0;
+          this.transitionTo('investigate', 'loud building noise', position);
+        }
+      });
     }
 
     const first = this.movement.getNextPatrolPoint();
@@ -151,6 +172,12 @@ export class EnemyBrain {
     }
   }
 
+  alertTo(position: Vec3, reason = 'alarm'): void {
+    if (this.caught) return;
+    this.investigateWait = 0;
+    this.transitionTo('investigate', reason, { ...position });
+  }
+
   reset(startPos?: Vec3, yaw = 0): void {
     this.caught = false;
     this.investigateWait = 0;
@@ -184,16 +211,20 @@ export class EnemyBrain {
       this.silentMoodTimer = 18 + Math.random() * 22;
     }
     this.silentApproach = Math.max(0, this.silentApproach - dt);
+    if (this.tensionTimer > 0) {
+      this.tensionTimer = Math.max(0, this.tensionTimer - dt);
+      if (this.tensionTimer === 0) this.tensionBoost = 1;
+    }
 
     const pos = this.movement.getPosition();
     const yaw = this.movement.getYaw();
     const sense = this.senses.sense(pos, yaw, player, dt);
     this.lastSense = sense;
 
-    // Catch check (only when not hidden and not inside a tunnel).
+    // Catch check (only when not hidden, not inside a tunnel, and not blocked by a solid wall).
     if (!sense.playerHidden && !this.movement.isTraversingTunnel()) {
       const dist = Math.hypot(player.position.x - pos.x, player.position.z - pos.z);
-      if (dist <= ENEMY_BRAIN_CONFIG.catchDistance) {
+      if (dist <= ENEMY_BRAIN_CONFIG.catchDistance && !this.movement.isSegmentBlocked(pos, player.position)) {
         this.caught = true;
         this.currentSpeed = 0;
         this.emitPlayerCaught();
@@ -252,7 +283,9 @@ export class EnemyBrain {
         stepped,
         position: updatedPos,
       };
-      for (const fn of proximityListeners) fn(payload);
+      proximityByEnemy.set(this.proximityId, payload);
+      const closest = [...proximityByEnemy.values()].reduce((a, b) => a.distance <= b.distance ? a : b);
+      for (const fn of proximityListeners) fn(closest);
     }
   }
 
@@ -374,7 +407,7 @@ export class EnemyBrain {
     const hourScale = this.isEvilHour ? ENEMY_BRAIN_CONFIG.evilHourSpeedMultiplier : 1;
     const surgeScale = this.movementSurge > 0 ? (state === 'chase' ? 2.05 : 1.75) : 1;
     const visibilityScale = this.lastSense?.canSeePlayer ? 1 : 0.55;
-    return base * hourScale * surgeScale * visibilityScale;
+    return base * hourScale * surgeScale * visibilityScale * this.speedMultiplier * this.tensionBoost;
   }
 }
 
@@ -382,7 +415,19 @@ export class EnemyBrain {
  * Drop-in replacement for M1's `createTestEnemy(scene)` inside `src/core/game.ts`.
  * Matches the exact `(dt: number, player: PlayerState) => void` tick signature.
  */
-export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
+export interface CreateEnemyOptions {
+  id?: string;
+  role?: 'entity' | 'guard';
+  startPosition?: Vec3;
+  patrolPoints?: Vec3[];
+  speedMultiplier?: number;
+  sightRange?: number;
+  visionConeDegrees?: number;
+  hearingRangeMultiplier?: number;
+}
+
+export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World, options: CreateEnemyOptions = {}) {
+  const isGuard = options.role === 'guard';
   const g = new THREE.Group();
   const modelRoot = new THREE.Group();
   g.add(modelRoot);
@@ -393,8 +438,8 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   let modelRootBone: THREE.Object3D | null = null;
   const modelRootRestPosition = new THREE.Vector3();
   const modelLoader = new GLTFLoader();
-  modelLoader.load(
-    '/models/entity.glb',
+  if (!isGuard) modelLoader.load(
+    modelUrl('entity'),
     (gltf) => {
       modelRoot.add(gltf.scene);
       gltf.scene.updateMatrixWorld(true);
@@ -478,25 +523,30 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   const hairTexture = new THREE.CanvasTexture(hairCanvas); hairTexture.colorSpace = THREE.SRGBColorSpace;
   const skin = new THREE.MeshPhysicalMaterial({ color: 0xd0c7bd, map: skinTexture, bumpMap: skinDetail, bumpScale: 0.024, roughnessMap: skinDetail, roughness: 0.82, metalness: 0, clearcoat: 0.14, clearcoatRoughness: 0.36, emissive: 0x101114, emissiveIntensity: 0.24 });
   const bruise = new THREE.MeshStandardMaterial({ color: 0x46383a, roughness: 1 });
-  const dress = new THREE.MeshPhysicalMaterial({ color: 0xaaa9ad, map: clothTexture, bumpMap: clothDetail, bumpScale: 0.052, roughnessMap: clothDetail, roughness: 0.8, clearcoat: 0.22, clearcoatRoughness: 0.3 });
+  const dress = new THREE.MeshPhysicalMaterial({ color: isGuard ? 0x172333 : 0xaaa9ad, map: clothTexture, bumpMap: clothDetail, bumpScale: 0.052, roughnessMap: clothDetail, roughness: 0.8, clearcoat: 0.22, clearcoatRoughness: 0.3 });
   const hair = new THREE.MeshPhysicalMaterial({ color: 0x111216, map: hairTexture, roughness: 0.74, metalness: 0, clearcoat: 0.1, clearcoatRoughness: 0.44 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.62, emissive: 0x120404, emissiveIntensity: 0.2 });
   const root = new THREE.Group(); g.add(root);
-  root.visible = false;
+  root.visible = isGuard;
   const torso = new THREE.Group(); torso.position.y = 1.28; root.add(torso);
   const part = (parent: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
     const p = new THREE.Mesh(geo, m); p.position.set(x, y, z); p.castShadow = true; p.receiveShadow = true; parent.add(p); return p;
   };
   // Continuous flared gown and shoulder mass give her a human outline instead of stacked primitives.
   const gownProfile = [new THREE.Vector2(0.52, 0), new THREE.Vector2(0.49, 0.08), new THREE.Vector2(0.42, 0.22), new THREE.Vector2(0.34, 0.48), new THREE.Vector2(0.29, 0.76), new THREE.Vector2(0.3, 0.98), new THREE.Vector2(0.2, 1.12), new THREE.Vector2(0.16, 1.18)];
-  const gown = part(root, new THREE.LatheGeometry(gownProfile, 40), dress, 0, 0.02, 0);
-  gown.scale.z = 0.72;
+  const gown = part(root, isGuard ? new THREE.CylinderGeometry(0.32, 0.38, 1.2, 12) : new THREE.LatheGeometry(gownProfile, 40), dress, 0, isGuard ? 0.64 : 0.02, 0);
+  if (!isGuard) gown.scale.z = 0.72;
   part(torso, new THREE.SphereGeometry(0.3, 24, 18), dress, 0, 0.02, 0).scale.set(1.22, 1.05, 0.82);
   // Soft shoulder-to-throat transition; keep the neck short and broad enough to read as human.
   part(torso, new THREE.SphereGeometry(0.16, 20, 14), skin, 0, 0.38, 0.035).scale.set(1.28, 0.72, 0.88);
   const neck = new THREE.Group(); neck.position.set(0.025, 0.43, 0.01); torso.add(neck);
   part(neck, new THREE.SphereGeometry(0.145, 20, 16), skin, 0, 0.075, 0).scale.set(0.96, 1.45, 0.9);
   const head = new THREE.Group(); head.position.set(0.015, 0.235, 0.035); neck.add(head);
+  if (isGuard) {
+    const cap = part(head, new THREE.CylinderGeometry(0.19, 0.22, 0.14, 16), new THREE.MeshStandardMaterial({ color: 0x101a27, roughness: 0.8 }), 0, 0.29, 0);
+    cap.rotation.x = -0.08;
+    part(head, new THREE.BoxGeometry(0.34, 0.035, 0.2), new THREE.MeshStandardMaterial({ color: 0x101a27 }), 0, 0.23, 0.17);
+  }
   part(head, new THREE.SphereGeometry(0.225, 32, 24), skin, 0, 0.02, 0.025).scale.set(0.99, 1.34, 0.9);
   // Hollow, asymmetrical sockets and a long, sunken nose catch just enough ambient light.
   for (const s of [-1, 1]) {
@@ -566,11 +616,26 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   // Keep the existing entity readable through distant-scene fog and dark park lighting.
   g.frustumCulled = false;
 
-  const senses = new EnemySenses({ physics });
-  const movement = new EnemyMovement({ physics, startPosition: { x: 0, y: 0, z: -30 } });
+  if (isGuard) {
+    const handLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.34, 8), new THREE.MeshStandardMaterial({ color: 0x282a2b, metalness: 0.7, roughness: 0.3 }));
+    handLamp.position.set(0.48, 0.74, 0.14); handLamp.rotation.x = Math.PI / 2; g.add(handLamp);
+    const beamTarget = new THREE.Object3D(); beamTarget.position.set(0.48, 0.74, 9); g.add(beamTarget);
+    const beam = new THREE.SpotLight(0xc9dcff, 24, 22, THREE.MathUtils.degToRad(24), 0.6, 1.6);
+    beam.position.set(0.48, 0.74, 0.2); beam.target = beamTarget; beam.castShadow = false; g.add(beam);
+  }
+  const senses = new EnemySenses({
+    physics,
+    sightRange: options.sightRange,
+    evilHourSightRange: options.sightRange ? options.sightRange * 1.25 : undefined,
+    visionConeDegrees: options.visionConeDegrees,
+    hearingRangeMultiplier: options.hearingRangeMultiplier,
+  });
+  const movement = new EnemyMovement({ physics, startPosition: options.startPosition ?? { x: 0, y: 0, z: -30 }, patrolPoints: options.patrolPoints });
   const brain = new EnemyBrain({
     senses,
     movement,
+    id: options.id,
+    speedMultiplier: options.speedMultiplier,
     onStateChange: (_prev, next) => {
       eyeMat.color.setHex(0x080505);
       eyeMat.emissive.setHex(next === 'chase' ? 0x260705 : next === 'investigate' ? 0x130707 : 0x080606);
