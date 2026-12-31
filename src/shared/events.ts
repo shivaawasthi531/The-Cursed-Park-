@@ -13,6 +13,7 @@ export interface Events {
   cctvRoomOpened: { position: Vec3 };
   cctvAlert: { cameraIndex: number; active: boolean; position: Vec3 };
   powerBlackout: { duration: number };
+  lightsRestored: {};
 }
 const map = new Map<keyof Events, ((d: any) => void)[]>();
 export const on = <K extends keyof Events>(k: K, f: (d: Events[K]) => void) => {
