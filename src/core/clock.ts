@@ -2,8 +2,10 @@ import { CONFIG } from '../shared/config';
 import { emit } from '../shared/events';
 
 export interface ClockOptions {
-  /** Real seconds per 1 in-game hour (default: CONFIG.hourSeconds = 180). */
+  /** Real seconds per 1 in-game hour before evil hour (default: 120s -> 6 min for 12->3). */
   hourSeconds?: number;
+  /** Real seconds for the final intense evil hour 3->4 (default: 240s -> 4 min). */
+  evilHourSeconds?: number;
   /** Hour at which evil hour starts (default: CONFIG.evilHour = 3). */
   evilHour?: number;
   /** End hour that triggers `timeUp` (default: CONFIG.endHour = 4). */
@@ -16,7 +18,7 @@ export interface ClockOptions {
 }
 
 export function formatHour(hourFloat: number): string {
-  const totalMinutes = Math.max(0, Math.floor(hourFloat * 60));
+  const totalMinutes = Math.max(0, Math.floor(hourFloat * 60 + 1e-6));
   const rawHour = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   const displayHour = rawHour % 12 === 0 ? 12 : rawHour % 12;
