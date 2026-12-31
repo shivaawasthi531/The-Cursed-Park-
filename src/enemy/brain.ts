@@ -388,6 +388,8 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
   g.add(modelRoot);
   let modelMixer: THREE.AnimationMixer | null = null;
   let modelAction: THREE.AnimationAction | null = null;
+  let walkAction: THREE.AnimationAction | null = null;
+  let runBlend = 0;
   let modelRootBone: THREE.Object3D | null = null;
   const modelRootRestPosition = new THREE.Vector3();
   const modelLoader = new GLTFLoader();
@@ -419,6 +421,11 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
         );
         modelAction = modelMixer.clipAction(runClip);
         modelAction.play();
+        const walkClip = THREE.AnimationClip.findByName(gltf.animations, 'Walk');
+        if (walkClip) {
+          walkAction = modelMixer.clipAction(walkClip);
+          walkAction.play();
+        }
       }
       modelRootBone = gltf.scene.getObjectByName('Hips') ?? null;
       if (modelRootBone) modelRootRestPosition.copy(modelRootBone.position);
@@ -644,6 +651,12 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World) {
     const sense = brain.getLastSense();
     const seesPlayer = Boolean(sense?.canSeePlayer && !sense.playerHidden);
     if (modelAction) modelAction.timeScale = seesPlayer ? 1 : 0.45;
+    if (walkAction && modelAction) {
+      runBlend = THREE.MathUtils.damp(runBlend, seesPlayer ? 1 : 0, 8, dt);
+      modelAction.timeScale = 1;
+      modelAction.setEffectiveWeight(runBlend);
+      walkAction.setEffectiveWeight(1 - runBlend);
+    }
     modelMixer?.update(dt);
     if (modelRootBone) modelRootBone.position.copy(modelRootRestPosition);
     const baseYaw = movement.getYaw();
