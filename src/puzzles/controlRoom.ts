@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { emit } from '../shared/events';
+import { emit, on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
 import { pbr } from '../world/textures';
 
@@ -13,9 +13,10 @@ export const CONTROL_BREAKERS: readonly BreakerDef[] = [
   { id: 1, label: 'Carousel Line' },
   { id: 2, label: 'Ferris Coil' },
   { id: 3, label: 'Mirror Wing' },
+  { id: 4, label: 'Park Lights' },
 ];
 
-const BREAKER_SAFE_INTERVAL: readonly number[] = [1.2, 1.2, 1.2, 4.0];
+const BREAKER_SAFE_INTERVAL: readonly number[] = [1.2, 1.2, 1.2, 4.0, 1.2];
 
 export interface ControlRoomOptions {
   /** World-space position where breaker noise events originate. */
