@@ -55,10 +55,13 @@ export class PumpValvePuzzle {
   readonly valves: ValveState[];
 
   private entered: number[] = [];
+  private valveAge: number[] = [0, 0, 0, 0];
   private solved = false;
   private drained = false;
   private readonly onSolved: () => void;
   private readonly onWrongOrder?: (expectedId: number, pressedId: number) => void;
+
+  static readonly DECAY_SECONDS = 20;
 
   constructor(options: PumpPuzzleOptions = {}) {
     this.solution = options.solution ? [...options.solution] : createRandomValveOrder(PUMP_VALVES.length);
@@ -88,6 +91,25 @@ export class PumpValvePuzzle {
 
   getEnteredSequence(): readonly number[] {
     return this.entered;
+  }
+
+  update(dt: number): string | null {
+    if (this.solved || dt <= 0) return null;
+    for (let i = 0; i < this.valves.length; i += 1) {
+      if (!this.valves[i].open) {
+        this.valveAge[i] = 0;
+        continue;
+      }
+      this.valveAge[i] += dt;
+      if (this.valveAge[i] >= PumpValvePuzzle.DECAY_SECONDS) {
+        this.valves[i].open = false;
+        this.valves[i].targetAngle = 0;
+        this.valveAge[i] = 0;
+        this.entered = this.entered.filter(id => id !== i);
+        return `${this.valves[i].name} valve pressure bled out and snapped shut!`;
+      }
+    }
+    return null;
   }
 
   /** Interact with a valve by ID (0..3). */
@@ -136,6 +158,7 @@ export class PumpValvePuzzle {
 
     valve.open = true;
     valve.targetAngle = Math.PI;
+    this.valveAge[valveId] = 0;
     this.entered.push(valveId);
 
     if (this.checkSolution()) {
@@ -161,6 +184,7 @@ export class PumpValvePuzzle {
 
   resetValves(): void {
     this.entered = [];
+    this.valveAge = [0, 0, 0, 0];
     for (const v of this.valves) {
       v.open = false;
       v.targetAngle = 0;
@@ -183,41 +207,32 @@ function createRandomValveOrder(count: number): number[] {
   return ids;
 }
 
-function makeOrderPlaque(order: readonly number[]): THREE.CanvasTexture {
+function makePressurePlaque(pressures: readonly number[]): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 140;
+  c.width = 768; c.height = 192;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#201e1a';
-  g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = '#6c5a3c';
-  g.lineWidth = 6;
-  g.strokeRect(4, 4, c.width - 8, c.height - 8);
+  g.fillStyle = '#1b1d20'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#9b8358'; g.lineWidth = 6; g.strokeRect(4, 4, c.width - 8, c.height - 8);
+  g.fillStyle = '#f2e6c8'; g.font = 'bold 26px Georgia'; g.textAlign = 'center';
+  g.fillText('TURN VALVES: LOWEST PSI → HIGHEST', c.width / 2, 36);
+  g.fillStyle = '#d98a5f'; g.font = 'bold 18px sans-serif';
+  g.fillText('Valves shut after 20s  ·  DO NOT TOUCH PURPLE', c.width / 2, 64);
 
-  g.fillStyle = '#d8ccb0';
-  g.font = 'bold 26px Georgia, serif';
-  g.textAlign = 'center';
-  g.fillText('DRAINAGE VALVE ORDER', c.width / 2, 34);
-
-  const step = c.width / (order.length + 1);
-  order.forEach((id, idx) => {
-    const def = PUMP_VALVES[id];
+  const step = c.width / (PUMP_VALVES.length + 1);
+  PUMP_VALVES.forEach((def, idx) => {
     const x = step * (idx + 1);
-    g.fillStyle = `#${def.hex.toString(16).padStart(6, '0')}`;
+    const hex = `#${def.hex.toString(16).padStart(6, '0')}`;
+    g.fillStyle = hex;
     g.beginPath();
-    g.arc(x, 82, 22, 0, Math.PI * 2);
+    g.arc(x, 114, 24, 0, Math.PI * 2);
     g.fill();
     g.strokeStyle = '#111';
     g.lineWidth = 3;
     g.stroke();
 
-    g.fillStyle = '#ffffff';
+    g.fillStyle = '#f0e6cc';
     g.font = 'bold 20px sans-serif';
-    g.fillText(String(idx + 1), x, 89);
-
-    g.fillStyle = '#cbbda0';
-    g.font = '16px sans-serif';
-    g.fillText(def.name.toUpperCase(), x, 124);
+    g.fillText(`${def.name.toUpperCase()}: ${pressures[def.id]} PSI`, x, 166);
   });
 
   return new THREE.CanvasTexture(c);
@@ -231,15 +246,24 @@ function makeOrderPlaque(order: readonly number[]): THREE.CanvasTexture {
  * plus `.update(dt)` for smooth wheel spin / error flash feedback.
  */
 export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions = {}) {
-  const puzzle = new PumpValvePuzzle(options);
+  const puzzle = new PumpValvePuzzle({
+    ...options,
+    onWrongOrder: (expected, pressed) => {
+      options.onWrongOrder?.(expected, pressed);
+      emit('playerNoise', { position: { x: 34, y: 1.2, z: -35.8 }, loudness: 1.25 });
+    },
+  });
+  const pressureByValve = PUMP_VALVES.map(def => 18 + puzzle.solution.indexOf(def.id) * 17 + Math.floor(Math.random() * 5));
 
   // Back wall order plaque inside pump house (x=34, z=-36.82 facing +z)
   const plaque = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.2, 0.9),
-    new THREE.MeshBasicMaterial({ map: makeOrderPlaque(puzzle.solution) }),
+    new THREE.PlaneGeometry(5.2, 1.25),
+    new THREE.MeshBasicMaterial({ map: makePressurePlaque(pressureByValve) }),
   );
-  plaque.position.set(34, 2.15, -36.82);
+  plaque.position.set(34.3, 2.32, -36.82);
   scene.add(plaque);
+  const note = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.34), new THREE.MeshBasicMaterial({ color: 0xe8ddb8, side: THREE.DoubleSide }));
+  note.position.set(37.1, 0.7, -35.2); note.rotation.x = -Math.PI / 2; scene.add(note);
 
   const pipeMat = pbr(0x211d19, 0x68452f, 'rust', 2, 0.96, 2.4, { seed: 521, weather: 0.9 });
   pipeMat.metalness = 0.38;
@@ -259,12 +283,17 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
     // Wheel assembly (rotates around Z axis when turned)
     const wheel = new THREE.Group();
     wheel.position.set(x, 1.2, valveZ + 0.08);
-    const wheelMat = valveMetal.clone();
-    wheelMat.color.setHex(def.hex).multiplyScalar(0.72);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 8, 20), wheelMat);
+    const wheelMat = new THREE.MeshStandardMaterial({
+      color: def.hex,
+      emissive: def.hex,
+      emissiveIntensity: 0.28,
+      roughness: 0.42,
+      metalness: 0.35,
+    });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.048, 8, 20), wheelMat);
     wheel.add(rim);
     for (let s = 0; s < 2; s += 1) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.045, 0.045), wheelMat);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.048, 0.048), wheelMat);
       spoke.rotation.z = s * (Math.PI / 2);
       wheel.add(spoke);
     }
@@ -279,6 +308,28 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
     return { x, wheel, bulbMat, angle: 0 };
   });
 
+  // 5th red-herring bypass valve (must stay untouched)
+  const herringX = 37.3;
+  const herringPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.4, 10), pipeMat);
+  herringPipe.position.set(herringX, 1.2, valveZ - 0.18);
+  scene.add(herringPipe);
+  const herringWheel = new THREE.Group();
+  herringWheel.position.set(herringX, 1.2, valveZ + 0.08);
+  const herringMat = new THREE.MeshStandardMaterial({
+    color: 0x8b42d9,
+    emissive: 0x8b42d9,
+    emissiveIntensity: 0.26,
+    roughness: 0.42,
+    metalness: 0.35,
+  });
+  herringWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 8, 20), herringMat));
+  for (let s = 0; s < 2; s += 1) {
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.045, 0.045), herringMat);
+    spoke.rotation.z = s * (Math.PI / 2);
+    herringWheel.add(spoke);
+  }
+  scene.add(herringWheel);
+
   // Water pressure bar (green once drained!)
   const gaugeMat = new THREE.MeshBasicMaterial({ color: 0x2b7de9 });
   const gauge = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.18, 0.14), gaugeMat);
@@ -288,10 +339,30 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
   let errorFlashTimer = 0;
   let feedbackText = '';
   let feedbackTimer = 0;
+  let clueTaken = false;
 
   const interact = (p: Vec3, use: boolean): string => {
+    if (!clueTaken && Math.hypot(p.x - 37.1, p.z + 35.2) < 1.25) {
+      if (use) {
+        clueTaken = true; note.visible = false;
+        emit('clueFound', { id: 'pump-pressure', text: 'Pump note: open the 4 gauge-listed valves from lowest PSI to highest within 20s each. Leave the purple bypass valve untouched.' });
+      }
+      return 'Press E to take the pump pressure note';
+    }
     if (feedbackTimer > 0) return feedbackText;
     if (puzzle.isSolved()) return '';
+
+    if (Math.hypot(herringX - p.x, valveZ + 0.6 - p.z) < 1.1) {
+      if (use) {
+        puzzle.reset();
+        errorFlashTimer = 1.1;
+        feedbackText = 'Bypass trap! Progress reset and a loud steam surge echoed outside.';
+        feedbackTimer = 2.6;
+        emit('playerNoise', { position: { x: herringX, y: 1.2, z: valveZ }, loudness: 1.35 });
+        return feedbackText;
+      }
+      return 'Press E to turn Bypass valve (unmarked)';
+    }
 
     const nearIdx = visuals.findIndex(v => Math.hypot(v.x - p.x, valveZ + 0.6 - p.z) < 1.25);
     if (nearIdx === -1) return '';
@@ -307,7 +378,6 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
         errorFlashTimer = 1.0;
       } else if (result.outcome === 'solved') {
         gaugeMat.color.setHex(0x34d399);
-        gauge.scale.x = 0.08;
       }
       return result.message;
     }
@@ -319,9 +389,16 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
 
   const update = (dt: number): void => {
     if (dt <= 0) return;
+    const decayMessage = puzzle.update(dt);
+    if (decayMessage) {
+      feedbackText = decayMessage;
+      feedbackTimer = 2.0;
+    }
     if (feedbackTimer > 0) feedbackTimer = Math.max(0, feedbackTimer - dt);
     if (errorFlashTimer > 0) errorFlashTimer = Math.max(0, errorFlashTimer - dt);
 
+    const pressure = puzzle.getEnteredSequence().length / puzzle.solution.length;
+    gauge.scale.x = Math.max(0.08, pressure);
     visuals.forEach((v, idx) => {
       const target = puzzle.valves[idx].targetAngle;
       v.angle = THREE.MathUtils.damp(v.angle, target, 8, dt);
