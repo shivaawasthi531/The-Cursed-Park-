@@ -236,13 +236,13 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
   const cabinet = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.0, 0.35), panelMat);
   cabinet.position.set(31.1, 1.1, 27.35);
   scene.add(cabinet);
-  const diagram = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.0), new THREE.MeshBasicMaterial({ map: makeWiringDiagram(puzzle.solution) }));
-  diagram.position.set(33.8, 1.85, 27.38); scene.add(diagram);
+  const diagram = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 1.1), new THREE.MeshBasicMaterial({ map: makeWiringDiagram(puzzle.solution) }));
+  diagram.position.set(34.15, 1.85, 27.38); scene.add(diagram);
 
   // Hand-written warning sign taped to the breaker panel
-  const signCanvas = document.createElement('canvas'); signCanvas.width = 256; signCanvas.height = 96;
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 320; signCanvas.height = 96;
   const sg = signCanvas.getContext('2d')!;
-  sg.fillStyle = '#e6d8a8'; sg.fillRect(0, 0, 256, 96);
+  sg.fillStyle = '#e6d8a8'; sg.fillRect(0, 0, 320, 96);
   sg.fillStyle = '#6b1814'; sg.font = 'bold 20px Georgia'; sg.textAlign = 'center';
   sg.fillText('SHORTED COIL!', 128, 36);
   sg.fillStyle = '#1f1810'; sg.font = 'bold 17px Georgia';
