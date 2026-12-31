@@ -165,7 +165,7 @@ export function createCctvRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     return camera;
   });
 
-  const renderTarget = new THREE.WebGLRenderTarget(512, 288, { depthBuffer: true, stencilBuffer: false });
+  const renderTarget = new THREE.WebGLRenderTarget(320, 180, { depthBuffer: true, stencilBuffer: false });
   const crtMat = makeCrtMaterial(renderTarget.texture);
   // Rotate tv_cctv_monitor.glb sideways so its front CRT bezel faces the room, tucked cleanly behind the live screen.
   const tvHousing = loadModel('tv_cctv_monitor', 1.08);
@@ -229,7 +229,7 @@ export function createCctvRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     return 'Press E to take the master key from the cabinet';
   };
 
-  const update = (dt: number): void => {
+  const update = (dt: number, playerPos?: Vec3): void => {
     totalTime += dt;
     if (checkingTimer > 0) {
       checkingTimer = Math.max(0, checkingTimer - dt);
@@ -248,7 +248,12 @@ export function createCctvRoom(scene: THREE.Scene, renderer: THREE.WebGLRenderer
     if (access && codeSpotted && !keyTaken) key.visible = true;
     crtMat.uniforms.uTime.value = totalTime;
 
-    // Render live real-time footage every frame onto the single TV screen.
+    // Only render offscreen CCTV feed when player is near/inside the CCTV Room (~10 fps).
+    if (playerPos && Math.hypot(playerPos.x - room.x, playerPos.z - room.z) > 12) return;
+    renderCooldown -= dt;
+    if (renderCooldown > 0) return;
+    renderCooldown = 0.1;
+
     const prevVisible = screen.visible;
     screen.visible = false;
     const previousTarget = renderer.getRenderTarget();
