@@ -1,16 +1,217 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { on } from '../shared/events';
+import { ITEM_SLOTS, type HeldItem } from '../player/inventory';
+import { modelUrl } from '../world/models';
+
+const ITEM_LABELS: Record<HeldItem, string> = {
+  torch: 'Torch',
+  hammer: 'Hammer',
+  lock: 'Lock',
+  masterKey: 'Master Key',
+  note: 'Note',
+};
+
+function makeFallbackIcon(item: HeldItem): string {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return '';
+  g.strokeStyle = '#d9ccb2';
+  g.fillStyle = '#d9ccb2';
+  g.lineWidth = 3;
+  if (item === 'torch') {
+    g.fillRect(16, 26, 24, 12);
+    g.fillRect(40, 22, 8, 20);
+  } else if (item === 'hammer') {
+    g.fillRect(30, 22, 6, 30);
+    g.fillRect(18, 14, 28, 10);
+  } else if (item === 'lock') {
+    g.strokeRect(20, 28, 24, 20);
+    g.beginPath(); g.arc(32, 28, 8, Math.PI, 0); g.stroke();
+  } else if (item === 'masterKey') {
+    g.strokeStyle = '#e4be5b';
+    g.beginPath(); g.arc(22, 32, 8, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#e4be5b';
+    g.fillRect(30, 30, 20, 4);
+    g.fillRect(42, 34, 3, 6);
+    g.fillRect(47, 34, 3, 8);
+  } else {
+    g.fillStyle = '#e8ddb8';
+    g.fillRect(18, 14, 28, 36);
+    g.fillStyle = '#4a3b28';
+    g.fillRect(23, 22, 18, 2);
+    g.fillRect(23, 29, 18, 2);
+    g.fillRect(23, 36, 12, 2);
+  }
+  return c.toDataURL();
+}
+
+function renderGlbIcons(onReady: (icons: Partial<Record<HeldItem, string>>) => void): void {
+  if (typeof document === 'undefined' || typeof WebGLRenderingContext === 'undefined') return;
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+  } catch {
+    return;
+  }
+  renderer.setSize(96, 96);
+  renderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xfff4e0, 1.35));
+  const key = new THREE.DirectionalLight(0xffffff, 2.2);
+  key.position.set(2, 3, 4);
+  const rim = new THREE.DirectionalLight(0x9bb8e8, 0.9);
+  rim.position.set(-3, -1, -2);
+  scene.add(key, rim);
+
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+  camera.position.set(0, 0.15, 2.3);
+  camera.lookAt(0, 0, 0);
+
+  const snapshot = (obj: THREE.Object3D): string => {
+    const holder = new THREE.Group();
+    const clone = obj.clone(true);
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+    clone.scale.setScalar(1.05 / maxDim);
+    clone.updateMatrixWorld(true);
+    box.setFromObject(clone);
+    const center = box.getCenter(new THREE.Vector3());
+    clone.position.sub(center);
+    holder.add(clone);
+    holder.rotation.set(0.28, -0.58, 0.14);
+    scene.add(holder);
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    scene.remove(holder);
+    return url;
+  };
+
+  const icons: Partial<Record<HeldItem, string>> = {};
+
+  // Master key & note 3D thumbnails
+  const keyGroup = new THREE.Group();
+  const keyMat = new THREE.MeshStandardMaterial({ color: 0xd8b354, metalness: 0.78, roughness: 0.25 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.045, 10, 20), keyMat);
+  ring.position.x = -0.34;
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.65, 10), keyMat);
+  shaft.rotation.z = Math.PI / 2;
+  shaft.position.x = 0.12;
+  const toothA = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.05), keyMat);
+  toothA.position.set(0.28, -0.1, 0);
+  const toothB = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.05), keyMat);
+  toothB.position.set(0.4, -0.08, 0);
+  keyGroup.add(ring, shaft, toothA, toothB);
+  icons.masterKey = snapshot(keyGroup);
+
+  const noteGroup = new THREE.Group();
+  const page = new THREE.Mesh(
+    new THREE.BoxGeometry(0.68, 0.88, 0.03),
+    new THREE.MeshStandardMaterial({ color: 0xe8ddb8, roughness: 0.85 }),
+  );
+  noteGroup.add(page);
+  icons.note = snapshot(noteGroup);
+  onReady({ ...icons });
+
+  const loader = new GLTFLoader();
+  const glbMap: Array<{ item: HeldItem; model: string }> = [
+    { item: 'torch', model: 'flashlight' },
+    { item: 'hammer', model: 'hammer' },
+    { item: 'lock', model: 'old_lock_and_key' },
+  ];
+  let remaining = glbMap.length;
+  for (const entry of glbMap) {
+    loader.load(
+      modelUrl(entry.model),
+      gltf => {
+        icons[entry.item] = snapshot(gltf.scene);
+        onReady({ ...icons });
+        if (--remaining === 0) {
+          renderer.dispose();
+        }
+      },
+      undefined,
+      () => {
+        if (--remaining === 0) {
+          renderer.dispose();
+        }
+      },
+    );
+  }
+}
 
 export function createHud() {
   const el = (id: string) => document.getElementById(id)!;
   const clock = el('clock'), info = el('info'), start = el('start');
   clock.textContent = '12:00 a.m.';
-  start.innerHTML = '<h1>The Cursed Park</h1><p>Click to start. WASD move, Shift run, C crouch, E use, J diary, P pause.</p>';
+  start.innerHTML = '<h1>The Cursed Park</h1><p>WASD move, Shift run, C crouch, E use, F torch, G drop, 1–5 or Q switch item, J diary, M map, P pause.</p>';
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;z-index:9;font:11px Georgia,serif';
+
+  const label = document.createElement('div');
+  label.textContent = 'INVENTORY';
+  label.style.cssText = 'color:#d9ccb2cc;letter-spacing:0.14em;font-size:10px;text-shadow:0 1px 3px #000';
+
   const bag = document.createElement('div');
-  bag.style.cssText = 'position:fixed;top:14px;right:18px';
-  document.body.append(bag);
+  bag.style.cssText = 'display:flex;gap:6px;padding:5px 7px;background:#12100dcc;border:1px solid #594b34;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.6)';
+  wrap.append(label, bag);
+  document.body.append(wrap);
+
+  const iconUrls: Partial<Record<HeldItem, string>> = {};
+  for (const item of ITEM_SLOTS) iconUrls[item] = makeFallbackIcon(item);
+
+  let lastList: string[] = [];
+  let lastSelected: HeldItem = 'torch';
+  let lastSelect: ((item: HeldItem) => void) | null = null;
+
+  const renderSlots = () => {
+    bag.replaceChildren();
+    ITEM_SLOTS.forEach((item, index) => {
+      const owned = lastList.includes(item);
+      const isSelected = item === lastSelected;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = ITEM_LABELS[item];
+      button.disabled = !owned;
+      button.style.cssText =
+        `position:relative;width:48px;height:48px;padding:4px;border:2px solid ${isSelected ? '#e8c66a' : '#574a34'};` +
+        `border-radius:6px;background:${isSelected ? '#4f3a1f' : '#1b1813'};` +
+        `box-shadow:${isSelected ? '0 0 10px rgba(232,198,106,0.45)' : 'none'};` +
+        `opacity:${owned ? '1' : '0.32'};cursor:${owned ? 'pointer' : 'default'};touch-action:manipulation`;
+
+      const num = document.createElement('span');
+      num.textContent = String(index + 1);
+      num.style.cssText = 'position:absolute;left:4px;top:2px;font-size:10px;color:#d9ccb2;pointer-events:none;text-shadow:0 1px 2px #000';
+
+      const img = document.createElement('img');
+      img.alt = ITEM_LABELS[item];
+      img.src = iconUrls[item] ?? '';
+      img.style.cssText = 'width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;filter:' + (owned ? 'none' : 'grayscale(1)');
+
+      button.append(num, img);
+      button.addEventListener('click', () => lastSelect?.(item));
+      bag.append(button);
+    });
+  };
+
+  renderGlbIcons(updated => {
+    Object.assign(iconUrls, updated);
+    if (lastSelect) renderSlots();
+  });
+
   on('hourChanged', ({ hour }) => (clock.textContent = `${hour || 12}:00 a.m.`));
   return {
     prompt(text: string) { if (info.textContent !== text) info.textContent = text; },
-    items(list: string[]) { bag.textContent = list.join(', '); },
+    items(list: string[], selected: HeldItem, select: (item: HeldItem) => void) {
+      lastList = list;
+      lastSelected = selected;
+      lastSelect = select;
+      renderSlots();
+    },
   };
 }
