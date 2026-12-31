@@ -141,15 +141,8 @@ export function createGates(
       if (use) inv.use('hammer', 'gatePlanks');
       return 'Press E with the hammer to break the planks.';
     }
-    if (!lockFitted) {
-      noteStep('gate-step-2', 'Gate step 2: Find the door lock inside the drained brick tunnel and fit it to the gate.');
-      if (!inv.has('lock')) return 'The lock slot is empty. Find the lock in the tunnel.';
-      if (!inv.isEquipped('lock')) return 'Equip the lock to fit it to the gate.';
-      if (use) inv.use('lock', 'gateLock');
-      return 'Press E with the lock equipped to fit it.';
-    }
     if (!unlocked) {
-      noteStep('gate-step-3', 'Gate step 3: Take the master key from the CCTV room cabinet to unlock the gate.');
+      noteStep('gate-step-2', 'Gate step 2: Take the master key from the CCTV room cabinet to unlock the gate.');
       if (!inv.has('masterKey')) return 'The gate is locked. Find the master key in the CCTV room.';
       if (!inv.isEquipped('masterKey')) return 'Equip the master key to unlock the gate.';
       if (use) inv.use('masterKey', 'gateLock');
