@@ -44,6 +44,7 @@ const DEFAULT_LAMPS: LampSpec[] = [
   { position: { x: 14, y: 2.6, z: -34.5 }, color: 0xff8c42, intensity: 15, distance: 14, mode: 'failing' }, // Flooded tunnel mouth
   { position: { x: -32, y: 3.0, z: -22 }, color: 0xffa640, intensity: 16, distance: 15, mode: 'steady' }, // Garden shed
   { position: { x: 0, y: 3.2, z: 0 }, color: 0xffb055, intensity: 18, distance: 18, mode: 'gentle' }, // Park crossroad
+  { position: { x: -14, y: 2.6, z: -48 }, color: 0xffb866, intensity: 15, distance: 12, mode: 'failing' }, // CCTV room
 ];
 
 /**
