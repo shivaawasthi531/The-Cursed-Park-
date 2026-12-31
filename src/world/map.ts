@@ -216,7 +216,12 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   }[] = [];
   let cctvAccess = false;
   let cctvDoorOpened = false;
-  on('puzzleSolved', ({ reward }) => { if (reward === 'cctvAccess') cctvAccess = true; });
+  let parkLightsOn = false;
+  on('puzzleSolved', ({ reward }) => {
+    if (reward === 'cctvAccess') cctvAccess = true;
+    if (reward === 'power') parkLightsOn = true;
+  });
+  on('lightsRestored', () => { parkLightsOn = true; });
   const houseLights: Array<{ light: THREE.PointLight; x: number; z: number; style: number; bulb?: THREE.Mesh }> = [];
   const leafGeo = new THREE.BoxGeometry(0.62, 2.24, 0.08);
   const strapGeo = new THREE.BoxGeometry(0.56, 0.08, 0.11);
@@ -702,6 +707,8 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   scene.add(splashes);
 
   let lampTime = 0;
+  let lampSortCooldown = 0;
+  let nearIndices: number[] = [0, 1, 2, 3, 4];
   let waterTime = 0;
   let priorPlayer: THREE.Vector3 | null = null;
   let priorEntity: THREE.Vector3 | null = null;
@@ -748,8 +755,13 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     puddleMaterial.uniforms.uTime.value = waterTime;
     puddleMaterial.uniforms.uViewer.value.set(p.x, p.y + 1.65, p.z);
     rippleAges[0] += dt; rippleAges[1] += dt;
-    const dist = (q: THREE.Vector3) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2;
-    const near = [...lamps].sort((a, b) => dist(a) - dist(b));
+    lampSortCooldown -= dt;
+    if (lampSortCooldown <= 0) {
+      lampSortCooldown = 0.2;
+      const order = lamps.map((q, idx) => ({ idx, d: (q.x - p.x) ** 2 + (q.z - p.z) ** 2 }));
+      order.sort((a, b) => a.d - b.d);
+      nearIndices = order.slice(0, lights.length).map(entry => entry.idx);
+    }
     for (const entry of houseLights) {
       const distance = Math.hypot(entry.x - p.x, entry.z - p.z);
       const base = distance < 15 ? 8.5 * THREE.MathUtils.clamp(1 - (distance - 4) / 11, 0, 1) : 0;
