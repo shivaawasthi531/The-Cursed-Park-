@@ -77,7 +77,7 @@ export function createSky(scene: THREE.Scene) {
   const encounterFogColor = new THREE.Color(0x101b2b);
   return (dt: number, eye: THREE.Vector3, danger = 0) => {
     if (scene.fog instanceof THREE.FogExp2) {
-      scene.fog.density = CONFIG.fog + danger * 0.014;
+      scene.fog.density = CONFIG.fog + danger * 0.005;
       scene.fog.color.copy(baseFogColor).lerp(encounterFogColor, danger * 0.72);
     }
     sky.position.copy(eye);
