@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { emit, on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
 import { pbr } from './textures';
+import { modelUrl } from './models';
+import { RIDE_POSITIONS } from '../shared/config';
+export { RIDE_POSITIONS } from '../shared/config';
 
 export interface NoiseDampeningZone {
   id: string;
@@ -30,14 +33,6 @@ export interface RidesOptions {
   /** Optional callback whenever swings startle. */
   onSwingsStartle?: (position: Vec3) => void;
 }
-
-export const RIDE_POSITIONS = {
-  carousel: { x: -16, y: 0, z: -12, radius: 7.5 },
-  ferris: { x: 18, y: 0, z: -12, revealRadius: 65 },
-  trainWest: { x: -26, y: 0, z: 4 },
-  trainEast: { x: 26, y: 0, z: 4 },
-  swings: { x: 14, y: 0, z: 16, triggerRadius: 6.5 },
-} as const;
 
 function compassDirection(from: Vec3, to: Vec3): string {
   const dx = to.x - from.x;
@@ -122,6 +117,18 @@ export class RidesController {
     return this.lastReveal;
   }
 
+  getFerrisSeatPosition(): Vec3 {
+    const cx = RIDE_POSITIONS.ferris.x;
+    const cz = RIDE_POSITIONS.ferris.z;
+    const centerY = 6.6;
+    const radius = 5.2;
+    return {
+      x: cx + 2.2,
+      y: centerY - Math.cos(this.ferrisAngle) * radius,
+      z: cz + Math.sin(this.ferrisAngle) * radius,
+    };
+  }
+
   isTrainRunning(): boolean {
     return this.trainRunning;
   }
@@ -187,7 +194,9 @@ export class RidesController {
   update(dt: number, playerPos?: Vec3, enemyPos?: Vec3): void {
     if (dt <= 0) return;
 
-    if (this.ferrisStarted) this.ferrisAngle += dt * 0.35;
+    if (this.ferrisStarted || this.powered || this.ridingFerris) {
+      this.ferrisAngle += dt * (this.ridingFerris ? 0.45 : 0.28);
+    }
     if (!this.powered) return;
 
     // Carousel spins smoothly while powered.
@@ -256,49 +265,46 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const peelingPaint = pbr(0x29221b, 0x716c5f, 'paint', 2, 0.94, 2.2, { seed: 317, weather: 0.86, accent: 0.8, tileM: 1.1 });
   const rustedMetal = pbr(0x181817, 0x64402b, 'rust', 2, 0.94, 2.8, { seed: 419, weather: 0.88, tileM: 1.1 });
   rustedMetal.metalness = 0.34;
-  const fadedRed = peelingPaint.clone(); fadedRed.color.setHex(0x653536);
-  const fadedCream = peelingPaint.clone(); fadedCream.color.setHex(0x625b4f);
   const fadedBlue = peelingPaint.clone(); fadedBlue.color.setHex(0x363e4a);
   const frameMat = rustedMetal;
 
   // 1. Carousel (West-North plaza)
   const carousel = new THREE.Group();
   carousel.position.set(RIDE_POSITIONS.carousel.x, 0, RIDE_POSITIONS.carousel.z);
-  const carouselBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.6, 3.8, 0.35, 16),
-    rideWood,
-  );
-  carouselBase.position.y = 0.18;
-  const canopy = new THREE.Mesh(
-    new THREE.ConeGeometry(3.9, 1.9, 12),
-    fadedRed,
-  );
-  canopy.position.y = 3.7;
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.28, 0.28, 3.2, 10),
-    rustedMetal,
-  );
-  pole.position.y = 1.8;
-  carousel.add(carouselBase, canopy, pole);
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI * 2;
-    const horse = new THREE.Mesh(
-      new THREE.BoxGeometry(0.35, 0.5, 0.85),
-      i % 2 ? fadedCream : rideWood,
-    );
-    horse.position.set(Math.sin(a) * 2.5, 1.25, Math.cos(a) * 2.5);
-    horse.rotation.y = a + Math.PI / 2;
-    carousel.add(horse);
-  }
   scene.add(carousel);
+  new GLTFLoader().load(modelUrl('merry_go_round'), gltf => {
+    const model = gltf.scene;
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(model);
+    const size = bounds.getSize(new THREE.Vector3());
+    model.scale.setScalar(Math.min(7.5 / Math.max(size.x, size.z, 0.001), 4.5 / Math.max(size.y, 0.001)));
+    model.updateMatrixWorld(true);
+    bounds.setFromObject(model);
+    const center = bounds.getCenter(new THREE.Vector3());
+    model.position.set(-center.x, -bounds.min.y, -center.z);
+    model.traverse(object => {
+      if (object instanceof THREE.Mesh) object.castShadow = object.receiveShadow = true;
+    });
+    carousel.add(model);
+  }, undefined, error => console.error('[rides] Failed to load carousel model:', error));
 
   // 2. Ferris Wheel (East-North plaza)
   const ferrisBase = new THREE.Group();
   ferrisBase.position.set(RIDE_POSITIONS.ferris.x, 0, RIDE_POSITIONS.ferris.z);
   scene.add(ferrisBase);
+  const ferrisLight = new THREE.PointLight(0xffd082, 0, 26, 1.4);
+  ferrisLight.position.set(0, 7.2, 2.5);
+  ferrisBase.add(ferrisLight);
   let wheelGroup: THREE.Group | null = null;
-  new GLTFLoader().load(
-    '/models/pripyat_ferris_wheel.glb',
+  let wheelAxis: 'x' | 'z' = 'z';
+  let wheelHubLocal = new THREE.Vector3(0, 6.6, 0);
+  let wheelRadius = 5.2;
+  let ferrisRequested = false;
+  const loadFerris = () => {
+    if (ferrisRequested) return;
+    ferrisRequested = true;
+    new GLTFLoader().load(
+    modelUrl('pripyat_ferris_wheel'),
     gltf => {
       const model = gltf.scene;
       model.updateMatrixWorld(true);
@@ -319,13 +325,24 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
       }
 
       // The GLB lists its 10 fixed support pieces before the rotating wheel assembly.
-      const rotatingParts = sceneRoot.children.slice(10);
+      let rotatingParts = sceneRoot.children.slice(10);
+      if (rotatingParts.length === 0) {
+        rotatingParts = sceneRoot.children.filter(child => {
+          const b = new THREE.Box3().setFromObject(child);
+          const s = b.getSize(new THREE.Vector3());
+          return b.min.y > 0.5 && Math.max(s.x, s.y, s.z) > 0.5;
+        });
+      }
       const rotatingBounds = new THREE.Box3();
       for (const part of rotatingParts) {
         rotatingBounds.union(new THREE.Box3().setFromObject(part));
       }
+      const rotSize = rotatingBounds.getSize(new THREE.Vector3());
+      wheelAxis = rotSize.x < rotSize.z ? 'x' : 'z';
+      wheelRadius = Math.max(2.5, Math.min(rotSize.y, Math.max(rotSize.x, rotSize.z)) * 0.44);
+      const hubWorld = rotatingBounds.getCenter(new THREE.Vector3());
       wheelGroup = new THREE.Group();
-      wheelGroup.position.copy(model.worldToLocal(rotatingBounds.getCenter(new THREE.Vector3())));
+      wheelGroup.position.copy(model.worldToLocal(hubWorld));
       model.add(wheelGroup);
       model.updateMatrixWorld(true);
       for (const part of rotatingParts) wheelGroup.attach(part);
@@ -337,11 +354,14 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
         }
       });
       ferrisBase.add(model);
-      wheelGroup.rotation.x = controller.ferrisAngle;
+      ferrisBase.updateMatrixWorld(true);
+      wheelHubLocal.copy(ferrisBase.worldToLocal(wheelGroup.getWorldPosition(new THREE.Vector3())));
+      wheelGroup.rotation[wheelAxis] = -controller.ferrisAngle;
     },
     undefined,
     error => console.error('[rides] Failed to load Ferris wheel model:', error),
-  );
+    );
+  };
 
   // 3. Toy Train (East-West rails across z = 4)
   const trackLen = RIDE_POSITIONS.trainEast.x - RIDE_POSITIONS.trainWest.x;
@@ -420,13 +440,39 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   };
 
   const update = (dt: number, playerPos?: Vec3, enemyPos?: Vec3): void => {
+    if (playerPos && Math.hypot(playerPos.x - RIDE_POSITIONS.ferris.x, playerPos.z - RIDE_POSITIONS.ferris.z) < 70) loadFerris();
     controller.update(dt, playerPos, enemyPos);
     carousel.rotation.y = controller.carouselAngle;
-    if (wheelGroup) wheelGroup.rotation.x = controller.ferrisAngle;
+    if (wheelGroup) {
+      // Clockwise rotation around the auto-detected wheel axle (x or z).
+      wheelGroup.rotation[wheelAxis] = -controller.ferrisAngle;
+    }
+    ferrisLight.intensity = controller.isPowered() ? 18 : 0;
     const tp = controller.getTrainPosition();
     trainMesh.position.set(tp.x, tp.y, tp.z);
     swingPivot.rotation.x = controller.swingAngle;
   };
 
-  return Object.assign(interact, { update, controller });
+  const getSeatWorld = (): Vec3 => {
+    const a = -controller.ferrisAngle;
+    const base = {
+      x: RIDE_POSITIONS.ferris.x + wheelHubLocal.x,
+      y: wheelHubLocal.y,
+      z: RIDE_POSITIONS.ferris.z + wheelHubLocal.z,
+    };
+    if (wheelAxis === 'x') {
+      return {
+        x: base.x + 1.8,
+        y: base.y - Math.cos(a) * wheelRadius,
+        z: base.z + Math.sin(a) * wheelRadius,
+      };
+    }
+    return {
+      x: base.x + Math.sin(a) * wheelRadius,
+      y: base.y - Math.cos(a) * wheelRadius,
+      z: base.z + 1.8,
+    };
+  };
+
+  return Object.assign(interact, { update, controller, getSeatWorld });
 }
