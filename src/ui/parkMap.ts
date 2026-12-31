@@ -23,6 +23,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
   const solved = new Set<string>();
   const revealed = new Set<string>();
   let trees: Array<{ x: number; z: number }> = [];
+  let lastDrawAt = -1;
 
   on('puzzleSolved', ({ reward }) => {
     if (reward === 'tunnel') tunnelDrained = true;
@@ -71,6 +72,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && !e.repeat) {
       expanded = !expanded;
+      lastDrawAt = -1;
       applyLayout();
     }
   });
@@ -128,16 +130,6 @@ export function createParkMap(options: ParkMapOptions = {}) {
         g.fill();
       }
     }
-
-    // Toy train track
-    const tw = toMap(RIDE_POSITIONS.trainWest.x, RIDE_POSITIONS.trainWest.z, s);
-    const te = toMap(RIDE_POSITIONS.trainEast.x, RIDE_POSITIONS.trainEast.z, s);
-    g.strokeStyle = powerOn ? '#60a5fa' : '#52525b';
-    g.lineWidth = 2 * scale;
-    g.beginPath();
-    g.moveTo(tw.x, tw.y);
-    g.lineTo(te.x, te.y);
-    g.stroke();
 
     // Carousel dampening zone circle
     const car = toMap(RIDE_POSITIONS.carousel.x, RIDE_POSITIONS.carousel.z, s);
