@@ -154,7 +154,6 @@ export async function startGame() {
     // test keys: friend ke events fake karne ke liye
     if (import.meta.env.DEV && e.code === 'KeyK') {
       emit('puzzleSolved', { reward: 'hammer' });
-      emit('puzzleSolved', { reward: 'lock' });
       emit('puzzleSolved', { reward: 'tunnel' });
       emit('puzzleSolved', { reward: 'power' });
       emit('puzzleSolved', { reward: 'cctvAccess' });
@@ -181,7 +180,6 @@ export async function startGame() {
   const dropColors: Record<HeldItem, number> = {
     torch: 0x3b4252,
     hammer: 0x8b6a48,
-    lock: 0xa17c38,
     masterKey: 0xd8b354,
     note: 0xe8ddb8,
   };
@@ -206,7 +204,7 @@ export async function startGame() {
     body.applyImpulse({ x: forward.x * 1.4, y: 0.55, z: forward.z * 1.4 }, true);
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.18, 0.28),
-      new THREE.MeshStandardMaterial({ color: dropColors[item], roughness: 0.55, metalness: item === 'masterKey' || item === 'lock' ? 0.65 : 0.15 }),
+      new THREE.MeshStandardMaterial({ color: dropColors[item], roughness: 0.55, metalness: item === 'masterKey' ? 0.65 : 0.15 }),
     );
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.position.set(pos.x, pos.y, pos.z);
