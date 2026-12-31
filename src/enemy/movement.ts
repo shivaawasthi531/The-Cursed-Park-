@@ -116,6 +116,7 @@ export class EnemyMovement {
   private readonly tunnels: TunnelLink[];
   private readonly tunnelPortals = new Map<number, PortalEdge[]>();
   private readonly patrolPoints: Vec3[];
+  private readonly physics?: RAPIER.World;
 
   private tunnelsEnabled = false;
   private patrolIndex = 0;
@@ -140,6 +141,7 @@ export class EnemyMovement {
     this.agentRadius = options.agentRadius ?? 0.65;
     this.patrolPoints = options.patrolPoints?.length ? options.patrolPoints : DEFAULT_PARK_PATROL;
     this.tunnels = options.tunnels ?? DEFAULT_PARK_TUNNELS;
+    this.physics = options.physics;
 
     this.cols = Math.max(1, Math.ceil((this.maxX - this.minX) / this.cellSize));
     this.rows = Math.max(1, Math.ceil((this.maxZ - this.minZ) / this.cellSize));
@@ -338,14 +340,24 @@ export class EnemyMovement {
       }
 
       if (dist <= Math.max(remaining, 0.1)) {
-        this.position.x = targetNode.position.x;
-        this.position.z = targetNode.position.z;
+        const nextPos = { x: targetNode.position.x, y: 0, z: targetNode.position.z };
+        if (this.isSegmentBlocked(this.position, nextPos, 0.35)) {
+          this.clearPath();
+          return { position: this.getPosition(), yaw: this.yaw, reachedEnd: true, enteredTunnelId, exitedTunnelId };
+        }
+        this.position.x = nextPos.x;
+        this.position.z = nextPos.z;
         remaining -= dist;
         this.pathCursor += 1;
       } else {
         const ratio = remaining / dist;
-        this.position.x += dx * ratio;
-        this.position.z += dz * ratio;
+        const nextPos = { x: this.position.x + dx * ratio, y: 0, z: this.position.z + dz * ratio };
+        if (this.isSegmentBlocked(this.position, nextPos, 0.35)) {
+          this.clearPath();
+          return { position: this.getPosition(), yaw: this.yaw, reachedEnd: true, enteredTunnelId, exitedTunnelId };
+        }
+        this.position.x = nextPos.x;
+        this.position.z = nextPos.z;
         remaining = 0;
       }
     }
@@ -497,7 +509,12 @@ export class EnemyMovement {
       current = cameFrom[current];
     }
     raw.reverse();
-    if (raw.length > 0 && !raw[raw.length - 1].viaTunnelId && this.isWalkable(exactGoal)) {
+    if (
+      raw.length > 0 &&
+      !raw[raw.length - 1].viaTunnelId &&
+      this.isWalkable(exactGoal) &&
+      !this.isSegmentBlocked(raw[raw.length - 1].position, exactGoal)
+    ) {
       raw[raw.length - 1].position = { x: exactGoal.x, y: 0, z: exactGoal.z };
     }
     return this.smoothPath(raw);
@@ -529,7 +546,42 @@ export class EnemyMovement {
     return out;
   }
 
+  isSegmentBlocked(a: Vec3, b: Vec3, padding = 0): boolean {
+    if (!this.physics) return false;
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-4) return false;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const perpX = -dirZ;
+    const perpZ = dirX;
+    const offsets = padding > 0 ? [0, -0.25, 0.25] : [0];
+    const staticFilter = (collider: RAPIER.Collider) => {
+      const parent = collider.parent();
+      return parent === null || parent.isFixed();
+    };
+    for (const side of offsets) {
+      const hit = this.physics.castRay(
+        new RAPIER.Ray(
+          { x: a.x + perpX * side, y: 1.2, z: a.z + perpZ * side },
+          { x: dirX, y: 0, z: dirZ },
+        ),
+        dist + padding,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        staticFilter,
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
   private hasWalkLine(a: Vec3, b: Vec3): boolean {
+    if (this.isSegmentBlocked(a, b, 0.25)) return false;
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     const steps = Math.max(1, Math.ceil(dist / (this.cellSize * 0.45)));
     for (let s = 1; s < steps; s += 1) {
