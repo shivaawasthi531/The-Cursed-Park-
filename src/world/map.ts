@@ -825,9 +825,12 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
         drop.x += drop.vx * dt; drop.y += drop.vy * dt; drop.z += drop.vz * dt;
         splashAttribute.setXYZ(i, drop.x, drop.y, drop.z);
         loudestSplash = Math.max(loudestSplash, drop.life);
-      } else splashAttribute.setXYZ(i, 0, -50, 0);
+      } else if (splashAttribute.getY(i) !== -50) {
+        splashDirty = true;
+        splashAttribute.setXYZ(i, 0, -50, 0);
+      }
     }
-    splashAttribute.needsUpdate = true;
+    if (splashDirty) splashAttribute.needsUpdate = true;
     (splashes.material as THREE.PointsMaterial).opacity = Math.min(0.7, loudestSplash * 2.4);
     let text = '';
     for (const d of doors) {
@@ -872,6 +875,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     }
     for (const prop of dynamicProps) {
       if (prop.cooldown > 0) prop.cooldown = Math.max(0, prop.cooldown - dt);
+      if (prop.body.isSleeping()) continue;
       const pos = prop.body.translation();
       const rot = prop.body.rotation();
       prop.mesh.position.set(pos.x, pos.y, pos.z);
