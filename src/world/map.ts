@@ -808,16 +808,18 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
       l.position.copy(lampPos);
       (puddleMaterial.uniforms.uLampPositions.value as THREE.Vector3[])[i].copy(lampPos);
       const pulse = 0.91 + Math.sin(lampTime * (2.1 + i * 0.17) + i * 2.7) * 0.035 + Math.sin(lampTime * 5.8 + i) * 0.018;
-      l.intensity = 16 * pulse * flicker.strength;
+      l.intensity = parkLightsOn ? 16 * pulse * flicker.strength : 0;
       l.color.copy(lampWarm).lerp(lampCool, encounter * 0.42);
     });
     rippleOnEntry(p, 'player');
     if (entityPosition) rippleOnEntry(entityPosition, 'entity');
     const splashAttribute = splashGeometry.getAttribute('position') as THREE.BufferAttribute;
     let loudestSplash = 0;
+    let splashDirty = false;
     for (let i = 0; i < splashCount; i += 1) {
       const drop = splashDrops[i];
       if (drop.life > 0) {
+        splashDirty = true;
         drop.life -= dt;
         drop.vy -= 2.2 * dt;
         drop.x += drop.vx * dt; drop.y += drop.vy * dt; drop.z += drop.vz * dt;
