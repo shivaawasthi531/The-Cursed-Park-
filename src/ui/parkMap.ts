@@ -20,50 +20,50 @@ export function createParkMap(options: ParkMapOptions = {}) {
   let expanded = options.startExpanded ?? false;
   let tunnelDrained = false;
   let powerOn = false;
+  const solved = new Set<string>();
+  const revealed = new Set<string>();
+  let trees: Array<{ x: number; z: number }> = [];
 
   on('puzzleSolved', ({ reward }) => {
     if (reward === 'tunnel') tunnelDrained = true;
     if (reward === 'power') powerOn = true;
+    solved.add(reward);
   });
 
+  const dim = document.createElement('div');
+  dim.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.42);z-index:6;display:none;pointer-events:none';
+  document.body.append(dim);
   const wrap = document.createElement('div');
   wrap.style.cssText =
     'position:fixed;right:16px;bottom:16px;z-index:8;pointer-events:none;' +
-    'border:2px solid #8a7350;border-radius:8px;background:rgba(16,14,10,0.88);' +
+    'border:2px solid #8a7350;border-radius:8px;background:#cbbb91;' +
     'box-shadow:0 8px 28px rgba(0,0,0,0.65);padding:6px;transition:all 0.18s ease;';
 
   const canvas = document.createElement('canvas');
   const caption = document.createElement('div');
-  caption.style.cssText =
-    'text-align:center;color:#d6c7a8;font:11px Georgia,serif;margin-top:4px;letter-spacing:0.04em;';
+  caption.style.cssText = 'text-align:center;color:#45351f;font:11px Georgia,serif;margin-top:4px;letter-spacing:0.04em;';
   wrap.append(canvas, caption);
   document.body.append(wrap);
 
   function applyLayout(): void {
-    const size = expanded ? 360 : 156;
+    const size = expanded ? 640 : 156;
     canvas.width = size;
     canvas.height = size;
-    canvas.style.width = `${size}px`;
-    canvas.style.height = `${size}px`;
+    canvas.style.width = expanded ? 'min(84vmin, 760px)' : '156px';
+    canvas.style.height = expanded ? 'min(84vmin, 760px)' : '156px';
     if (expanded) {
-      wrap.style.left = '50%';
-      wrap.style.top = '50%';
-      wrap.style.right = 'auto';
-      wrap.style.bottom = 'auto';
+      dim.style.display = 'block';
+      wrap.style.left = '50%'; wrap.style.top = '50%'; wrap.style.right = 'auto'; wrap.style.bottom = 'auto';
       wrap.style.transform = 'translate(-50%, -50%)';
-      caption.textContent = 'CURSED PARK MAP — Press M to lower';
+      wrap.style.background = '#d8c99f';
+      caption.style.color = '#45351f';
+      caption.textContent = 'CURSED PARK FIELD MAP — M to lower';
     } else {
-      wrap.style.left = 'auto';
-      wrap.style.top = 'auto';
-      wrap.style.right = '16px';
-      wrap.style.bottom = '16px';
-      wrap.style.transform = 'none';
-      caption.textContent = 'Map [M]';
-      // keep the small map off the right joystick on phones
-      if (matchMedia('(pointer: coarse)').matches) {
-        wrap.style.top = '44px';
-        wrap.style.bottom = 'auto';
-      }
+      dim.style.display = 'none';
+      wrap.style.left = 'auto'; wrap.style.top = 'auto'; wrap.style.right = '16px'; wrap.style.bottom = '16px';
+      wrap.style.transform = 'none'; wrap.style.background = 'rgba(16,14,10,0.88)';
+      caption.style.color = '#d6c7a8'; caption.textContent = 'Map [M]';
+      if (matchMedia('(pointer: coarse)').matches) { wrap.style.top = '44px'; wrap.style.bottom = 'auto'; }
     }
   }
   applyLayout();
@@ -82,14 +82,22 @@ export function createParkMap(options: ParkMapOptions = {}) {
     y: ((wz + half) / (half * 2)) * size,
   });
 
-  function draw(playerPos: Vec3, reveal: EnemyReveal | null, entityPosition?: Vec3): void {
+  function draw(playerPos: Vec3, reveal: EnemyReveal | null, entityPosition?: Vec3, yaw = 0): void {
     const s = canvas.width;
     const scale = s / 156;
     g.clearRect(0, 0, s, s);
 
-    // Parchment-dark background
-    g.fillStyle = '#1b1813';
+    // Aged paper with a restrained hand-drawn grain.
+    g.fillStyle = expanded ? '#d8c99f' : '#1b1813';
     g.fillRect(0, 0, s, s);
+    if (expanded) {
+      g.save(); g.globalAlpha = 0.11; g.fillStyle = '#6b5130';
+      for (let i = 0; i < 720; i += 1) {
+        const x = (i * 73) % s, y = (i * 131) % s;
+        g.fillRect(x, y, 1 + i % 2, 1);
+      }
+      g.restore();
+    }
 
     // Border & compass
     g.strokeStyle = '#5c4b34';
@@ -101,11 +109,24 @@ export function createParkMap(options: ParkMapOptions = {}) {
     g.fillStyle = '#3a3228';
     g.fillRect(mid - 3 * scale, 0, 6 * scale, s);
     g.fillRect(0, mid - 3 * scale, s, 6 * scale);
+    g.strokeStyle = expanded ? '#54452f' : '#5c4b34'; g.lineWidth = 2 * scale; g.setLineDash([5 * scale, 3 * scale]);
+    g.strokeRect(5 * scale, 5 * scale, s - 10 * scale, s - 10 * scale); g.setLineDash([]);
 
     // Side paths to the houses
     for (const q of SIDE_PATHS) {
       const a = toMap(q.x - q.w / 2, q.z - q.d / 2, s), k = s / (half * 2);
       g.fillRect(a.x, a.y, q.w * k, q.d * k);
+    }
+
+    // Trees as small hand-drawn marks
+    if (trees.length) {
+      g.fillStyle = expanded ? 'rgba(56, 74, 42, 0.55)' : 'rgba(65, 92, 52, 0.48)';
+      for (const tree of trees) {
+        const tp = toMap(tree.x, tree.z, s);
+        g.beginPath();
+        g.arc(tp.x, tp.y, Math.max(1.2, 1.5 * scale), 0, Math.PI * 2);
+        g.fill();
+      }
     }
 
     // Toy train track
@@ -138,7 +159,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
         g.fill();
       }
       if (expanded) {
-        g.fillStyle = '#e7dcc2';
+        g.fillStyle = '#2c2013';
         g.font = 'bold 11px Georgia, serif';
         g.textAlign = 'center';
         g.fillText(label, p.x, p.y - 9);
@@ -150,6 +171,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
     landmark(34, -34, 'Pump House', tunnelDrained ? '#34d399' : '#c2410c');
     landmark(32, 30, 'Control Room', powerOn ? '#34d399' : '#d97706');
     landmark(-36, 32, 'Mirror House', powerOn ? '#38bdf8' : '#64748b');
+    landmark(-14, -48, 'CCTV Room', solved.has('cctvAccess') ? '#34d399' : '#71717a');
 
     // Tunnel mouth
     landmark(14, -40, tunnelDrained ? 'Tunnel (Open)' : 'Tunnel (Flooded)', tunnelDrained ? '#34d399' : '#3b82f6');
@@ -181,8 +203,34 @@ export function createParkMap(options: ParkMapOptions = {}) {
       g.fill();
     }
 
-    // Player live marker (pulsing bright dot)
+    // Fog of war hides unexplored cells while preserving the paper map underneath.
+    const cellMeters = 12;
+    for (let x = -half; x < half; x += cellMeters) for (let z = -half; z < half; z += cellMeters) {
+      const id = `${Math.floor((x + half) / cellMeters)},${Math.floor((z + half) / cellMeters)}`;
+      if (revealed.has(id)) continue;
+      const a = toMap(x, z, s), b = toMap(x + cellMeters, z + cellMeters, s);
+      g.fillStyle = expanded ? 'rgba(42,38,31,0.87)' : 'rgba(7,8,10,0.92)';
+      g.fillRect(a.x, a.y, b.x - a.x + 1, b.y - a.y + 1);
+    }
+
+    // Solved puzzle ticks.
+    const tick = (x: number, z: number, reward: string) => {
+      if (!solved.has(reward)) return;
+      const q = toMap(x, z, s); g.strokeStyle = '#27834c'; g.lineWidth = 2.5 * scale;
+      g.beginPath(); g.moveTo(q.x - 4 * scale, q.y); g.lineTo(q.x - scale, q.y + 4 * scale); g.lineTo(q.x + 5 * scale, q.y - 5 * scale); g.stroke();
+    };
+    tick(-32, -26, 'hammer'); tick(34, -34, 'tunnel'); tick(32, 30, 'power'); tick(-36, 32, 'cctvAccess');
+    landmark(0, half - 2, 'Exit gate', '#dc2626');
+
     const pp = toMap(playerPos.x, playerPos.z, s);
+    // "YOU ARE HERE" arrow rotates with the player's facing.
+    g.save(); g.translate(pp.x, pp.y); g.rotate(Math.atan2(-Math.sin(yaw), Math.cos(yaw)));
+    g.fillStyle = '#f3c34e'; g.strokeStyle = '#20180e'; g.lineWidth = 1.6 * scale;
+    g.beginPath(); g.moveTo(0, -10 * scale); g.lineTo(-6 * scale, 7 * scale); g.lineTo(0, 4 * scale); g.lineTo(6 * scale, 7 * scale); g.closePath(); g.fill(); g.stroke(); g.restore();
+    if (expanded) {
+      g.fillStyle = '#34281a'; g.font = `bold ${Math.max(10, 11 * scale)}px Georgia`; g.textAlign = 'center';
+      g.fillText('YOU ARE HERE', pp.x, pp.y + 18 * scale);
+    }
     const pulse = 0.7 + 0.3 * Math.sin(performance.now() * 0.008);
     g.fillStyle = `rgba(52, 211, 153, ${pulse})`;
     g.beginPath();
@@ -201,7 +249,17 @@ export function createParkMap(options: ParkMapOptions = {}) {
   }
 
   return {
-    update: draw,
+    update(playerPos: Vec3, reveal: EnemyReveal | null, entityPosition?: Vec3, yaw = 0) {
+      const cell = 12;
+      const cx = Math.floor((playerPos.x + half) / cell), cz = Math.floor((playerPos.z + half) / cell);
+      for (let dx = -1; dx <= 1; dx += 1) for (let dz = -1; dz <= 1; dz += 1) {
+        if (dx * dx + dz * dz <= 2) revealed.add(`${cx + dx},${cz + dz}`);
+      }
+      draw(playerPos, reveal, entityPosition, yaw);
+    },
+    setTrees(list: Array<{ x: number; z: number }>) {
+      trees = list;
+    },
     isExpanded: () => expanded,
     toggle() {
       expanded = !expanded;
