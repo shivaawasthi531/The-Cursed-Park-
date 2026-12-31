@@ -50,6 +50,7 @@ export class ControlRoomPuzzle {
   readonly solution: readonly number[];
 
   private solved = false;
+  private pumpRedirected = false;
   private timeSinceLastFlip = 99;
   private consecutiveSparks = 0;
   private readonly emitNoise: (position: Vec3, loudness: number) => void;
@@ -59,7 +60,7 @@ export class ControlRoomPuzzle {
     this.panelPosition = options.panelPosition ?? { x: 31.2, y: 1.2, z: 27.6 };
     this.safeIntervalSeconds = options.safeIntervalSeconds ?? 2.2;
     this.states = CONTROL_BREAKERS.map(() => false);
-    const order = [0, 1, 2, 3];
+    const order = [0, 1, 2, 3, 4];
     for (let i = order.length - 1; i > 0; i -= 1) {
       const j = Math.floor(Math.random() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
@@ -67,6 +68,13 @@ export class ControlRoomPuzzle {
     this.solution = order;
     this.emitNoise = options.emitNoise ?? ((position, loudness) => emit('playerNoise', { position, loudness }));
     this.emitSolved = options.emitSolved ?? (() => emit('puzzleSolved', { reward: 'power' }));
+    on('puzzleSolved', ({ reward }) => {
+      if (reward === 'tunnel') this.pumpRedirected = true;
+    });
+  }
+
+  isPumpRedirected(): boolean {
+    return this.pumpRedirected;
   }
 
   isSolved(): boolean {
