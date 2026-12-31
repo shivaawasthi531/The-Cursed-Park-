@@ -244,11 +244,11 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
   const sg = signCanvas.getContext('2d')!;
   sg.fillStyle = '#e6d8a8'; sg.fillRect(0, 0, 320, 96);
   sg.fillStyle = '#6b1814'; sg.font = 'bold 20px Georgia'; sg.textAlign = 'center';
-  sg.fillText('SHORTED COIL!', 128, 36);
-  sg.fillStyle = '#1f1810'; sg.font = 'bold 17px Georgia';
-  sg.fillText('WAIT 4s ON MIRROR WING', 128, 68);
-  const tapedSign = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.36), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) }));
-  tapedSign.position.set(30.8, 2.02, 27.54);
+  sg.fillText('PARK LIGHTS ARE OFFLINE', 160, 36);
+  sg.fillStyle = '#1f1810'; sg.font = 'bold 16px Georgia';
+  sg.fillText('WAIT 4s ON MIRROR WING · FLIP PARK LIGHTS', 160, 68);
+  const tapedSign = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.36), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) }));
+  tapedSign.position.set(31.1, 2.02, 27.54);
   scene.add(tapedSign);
 
   // Spark/ember particle burst on wrong order / fast flip
@@ -275,13 +275,13 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
     emberGeo.attributes.position.needsUpdate = true;
   };
 
-  const xs = [29.6, 30.4, 31.2, 32.0];
+  const xs = [29.45, 30.25, 31.05, 31.85, 32.65];
   const leverZ = 27.58;
   const leverMat = panelMat.clone();
   leverMat.color.setHex(0x7a7971).multiplyScalar(0.78);
   leverMat.metalness = 0.5;
 
-  const breakerHex = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a'];
+  const breakerHex = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a', '#e8c66a'];
   const visuals = CONTROL_BREAKERS.map((def, i) => {
     const x = xs[i];
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.38, 0.14), leverMat);
