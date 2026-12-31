@@ -174,7 +174,6 @@ export function createGrade(
         depthBuffer: true,
         stencilBuffer: false,
       });
-      target.samples = 4;
     }
     composer = new EffectComposer(renderer, target ?? undefined);
     composer.setPixelRatio(renderer.getPixelRatio());
