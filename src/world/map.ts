@@ -764,17 +764,21 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
     }
     for (const entry of houseLights) {
       const distance = Math.hypot(entry.x - p.x, entry.z - p.z);
-      const base = distance < 15 ? 8.5 * THREE.MathUtils.clamp(1 - (distance - 4) / 11, 0, 1) : 0;
+      const isControl = entry.style === 2;
+      const roomLit = parkLightsOn || isControl;
+      const base = roomLit && distance < 15 ? 8.5 * THREE.MathUtils.clamp(1 - (distance - 4) / 11, 0, 1) : 0;
       const flicker = (entry.style === 1 || entry.style === 2)
         ? (Math.sin(lampTime * 19 + entry.x) > 0.93 ? 0.35 : 0.92 + Math.sin(lampTime * 7) * 0.08)
         : 1;
       entry.light.intensity = base * flicker;
+      if (entry.bulb) entry.bulb.visible = roomLit;
       if (entry.style === 0 && entry.bulb) {
         const sway = Math.sin(lampTime * 1.9) * 0.14;
         entry.light.position.x = entry.x + sway;
         entry.bulb.position.x = entry.x + sway;
       }
     }
+    bulb.emissiveIntensity = parkLightsOn ? 3 : 0;
     if (activeCctvIndex >= 0 && cctvLenses[activeCctvIndex]) {
       const pulse = 0.72 + 0.38 * Math.sin(lampTime * 10);
       cctvLenses[activeCctvIndex].halo.scale.setScalar(0.85 * pulse);
