@@ -165,9 +165,6 @@ export function createParkMap(options: ParkMapOptions = {}) {
     landmark(-36, 32, 'Mirror House', powerOn ? '#38bdf8' : '#64748b');
     landmark(-14, -48, 'CCTV Room', solved.has('cctvAccess') ? '#34d399' : '#71717a');
 
-    // Tunnel mouth
-    landmark(14, -40, tunnelDrained ? 'Tunnel (Open)' : 'Tunnel (Flooded)', tunnelDrained ? '#34d399' : '#3b82f6');
-
     // Rides
     landmark(RIDE_POSITIONS.carousel.x, RIDE_POSITIONS.carousel.z, 'Carousel', powerOn ? '#f472b6' : '#52525b', false);
     landmark(RIDE_POSITIONS.ferris.x, RIDE_POSITIONS.ferris.z, 'Ferris', powerOn ? '#fbbf24' : '#52525b', false);
@@ -247,6 +244,9 @@ export function createParkMap(options: ParkMapOptions = {}) {
       for (let dx = -1; dx <= 1; dx += 1) for (let dz = -1; dz <= 1; dz += 1) {
         if (dx * dx + dz * dz <= 2) revealed.add(`${cx + dx},${cz + dz}`);
       }
+      const now = performance.now();
+      if (lastDrawAt >= 0 && now - lastDrawAt < 80) return;
+      lastDrawAt = now;
       draw(playerPos, reveal, entityPosition, yaw);
     },
     setTrees(list: Array<{ x: number; z: number }>) {
@@ -255,6 +255,7 @@ export function createParkMap(options: ParkMapOptions = {}) {
     isExpanded: () => expanded,
     toggle() {
       expanded = !expanded;
+      lastDrawAt = -1;
       applyLayout();
     },
   };
