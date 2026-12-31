@@ -53,30 +53,18 @@ export function loadModel(
   root.add(placeholder);
 
   const path = modelUrl(name);
-  let request = templates.get(path);
+  let request = rawTemplates.get(path);
   if (!request) {
     request = loader.loadAsync(path).then(gltf => gltf.scene).catch(error => {
       console.warn(`[models] Could not load ${path}; keeping placeholder`, error);
       return null;
     });
-    templates.set(path, request);
+    rawTemplates.set(path, request);
   }
 
-  void request.then(template => {
-    if (!template) return;
-    const model = template.clone(true);
-    model.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(model);
-    const size = bounds.getSize(new THREE.Vector3());
-    model.scale.setScalar(targetHeight / Math.max(size.y, 0.001));
-    model.updateMatrixWorld(true);
-    bounds.setFromObject(model);
-    const center = bounds.getCenter(new THREE.Vector3());
-    model.position.set(-center.x, -bounds.min.y, -center.z);
-    model.traverse(object => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.castShadow = object.receiveShadow = true;
-    });
+  void request.then(raw => {
+    if (!raw) return;
+    const model = getNormalizedTemplate(name, path, targetHeight, raw).clone(true);
     root.remove(placeholder);
     placeholder.geometry.dispose();
     (placeholder.material as THREE.Material).dispose();
