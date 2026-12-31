@@ -109,6 +109,7 @@ export async function startGame() {
   const hiding = createHiding(map.hideSpots, player.state);
   const menu = createMenu();
   const diary = createDiary(scene);
+  const subtitles = createSubtitles();
   const shed = createGardenShed(scene);
   const pump = createPumpHouse(scene);
   const control = createControlRoom(scene);
@@ -120,13 +121,11 @@ export async function startGame() {
   const rides = createRides(scene, {
     onSwingsStartle: () => audio.playSwingCreak(),
   });
-  const tunnels = createTunnels(scene, physics, inv, () => audio.playWoodCrack());
   const gates = createGates(scene, physics, inv, () => {
     const secret = data.pages.length === 4;
     if (secret) { data.hardMode = true; save(); }
     menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
   }, () => audio.playWoodCrack());
-  const bats = createBats(scene, camera);
   const scare = createJumpscare(scene, camera, renderer.domElement, audio.playJumpscare);
   const nightClock = createClock();
   const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics);
