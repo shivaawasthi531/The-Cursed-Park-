@@ -122,11 +122,18 @@ export class ControlRoomPuzzle {
     }
 
     const requiredInterval = BREAKER_SAFE_INTERVAL[breakerId] ?? this.safeIntervalSeconds;
-    const tooFast = this.getActiveCount() > 0 && this.timeSinceLastFlip < requiredInterval;
+    const tooFast = !this.pumpRedirected && this.getActiveCount() > 0 && this.timeSinceLastFlip < requiredInterval;
     this.timeSinceLastFlip = 0;
     const expected = this.solution[this.getActiveCount()];
     if (breakerId !== expected || tooFast) {
       this.states.fill(false);
+      if (this.pumpRedirected) {
+        return {
+          outcome: 'spark', loudnessEmitted: 0,
+          message: 'Wrong breaker order — pump cooling prevented a short circuit.',
+          activeCount: 0, total: this.states.length,
+        };
+      }
       this.consecutiveSparks += 1;
       const loudness = 1.35;
       this.emitNoise({ ...this.panelPosition }, loudness);
@@ -142,7 +149,7 @@ export class ControlRoomPuzzle {
       return {
         outcome: 'spark', loudnessEmitted: loudness,
         message: tooFast
-          ? `${def.label} tripped! Wait ${requiredInterval.toFixed(0)}s before flipping it.`
+          ? `${def.label} tripped! Redirect the Pump House first or wait ${requiredInterval.toFixed(0)}s.`
           : 'The wiring diagram flashed red. Breakers reset and the spark rang through the park.',
         activeCount: 0, total: this.states.length,
       };
