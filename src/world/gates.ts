@@ -27,7 +27,7 @@ export function createGates(
   const boards: Board[] = [];
   const wood = new THREE.MeshStandardMaterial({ color: 0x49331f, roughness: 0.96 });
   let planksBroken = false;
-  let lockFitted = false;
+  let lockFitted = true;
   let unlocked = false;
   let escapeTriggered = false;
   const notedSteps = new Set<string>();
@@ -53,8 +53,10 @@ export function createGates(
     const gateModel = loadModel('gate_01', 3.2);
     gateModel.position.y = 0;
     visual.add(gateModel); visual.position.set(0, 0, z); scene.add(visual);
-    const lock = loadModel('old_lock_and_key', 0.34);
-    lock.position.set(1.85, 1.25, inward * 0.22); lock.visible = false; visual.add(lock);
+    const lock = loadModel('rusty_lock_free', 0.24);
+    lock.position.set(0, 1.38, inward * 0.18);
+    lock.visible = true;
+    visual.add(lock);
     const chainMat = new THREE.MeshStandardMaterial({ color: 0x282522, metalness: 0.8, roughness: 0.6 });
     for (const x of [-1.5, 1.5]) {
       const chain = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.035, 6, 12), chainMat);
@@ -121,6 +123,7 @@ export function createGates(
     if (item === 'masterKey' && target === 'gateLock' && lockFitted && planksBroken) {
       unlocked = true;
       for (const gate of gates) {
+        gate.lock.visible = false;
         gate.body.setAngularDamping(0.6);
         gate.body.applyTorqueImpulse({ x: 0, y: 7.5, z: 0 }, true);
         gate.body.setAngvel({ x: 0, y: 4.5, z: 0 }, true);
