@@ -15,6 +15,8 @@ export const CONTROL_BREAKERS: readonly BreakerDef[] = [
   { id: 3, label: 'Mirror Wing' },
 ];
 
+const BREAKER_SAFE_INTERVAL: readonly number[] = [1.2, 1.2, 1.2, 4.0];
+
 export interface ControlRoomOptions {
   /** World-space position where breaker noise events originate. */
   panelPosition?: Vec3;
@@ -44,9 +46,11 @@ export class ControlRoomPuzzle {
   readonly panelPosition: Vec3;
   readonly safeIntervalSeconds: number;
   readonly states: boolean[];
+  readonly solution: readonly number[];
 
   private solved = false;
   private timeSinceLastFlip = 99;
+  private consecutiveSparks = 0;
   private readonly emitNoise: (position: Vec3, loudness: number) => void;
   private readonly emitSolved: () => void;
 
@@ -54,6 +58,12 @@ export class ControlRoomPuzzle {
     this.panelPosition = options.panelPosition ?? { x: 31.2, y: 1.2, z: 27.6 };
     this.safeIntervalSeconds = options.safeIntervalSeconds ?? 2.2;
     this.states = CONTROL_BREAKERS.map(() => false);
+    const order = [0, 1, 2, 3];
+    for (let i = order.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    this.solution = order;
     this.emitNoise = options.emitNoise ?? ((position, loudness) => emit('playerNoise', { position, loudness }));
     this.emitSolved = options.emitSolved ?? (() => emit('puzzleSolved', { reward: 'power' }));
   }
@@ -102,8 +112,33 @@ export class ControlRoomPuzzle {
       };
     }
 
-    const rushed = this.timeSinceLastFlip < this.safeIntervalSeconds;
+    const requiredInterval = BREAKER_SAFE_INTERVAL[breakerId] ?? this.safeIntervalSeconds;
+    const tooFast = this.getActiveCount() > 0 && this.timeSinceLastFlip < requiredInterval;
     this.timeSinceLastFlip = 0;
+    const expected = this.solution[this.getActiveCount()];
+    if (breakerId !== expected || tooFast) {
+      this.states.fill(false);
+      this.consecutiveSparks += 1;
+      const loudness = 1.35;
+      this.emitNoise({ ...this.panelPosition }, loudness);
+      if (this.consecutiveSparks >= 2) {
+        this.consecutiveSparks = 0;
+        emit('powerBlackout', { duration: 5 });
+        return {
+          outcome: 'spark', loudnessEmitted: loudness,
+          message: 'Two consecutive sparks! Local grid shorted — flashlight blacked out for 5s.',
+          activeCount: 0, total: this.states.length,
+        };
+      }
+      return {
+        outcome: 'spark', loudnessEmitted: loudness,
+        message: tooFast
+          ? `${def.label} tripped! Wait ${requiredInterval.toFixed(0)}s before flipping it.`
+          : 'The wiring diagram flashed red. Breakers reset and the spark rang through the park.',
+        activeCount: 0, total: this.states.length,
+      };
+    }
+    this.consecutiveSparks = 0;
     this.states[breakerId] = true;
 
     const active = this.getActiveCount();
@@ -121,14 +156,12 @@ export class ControlRoomPuzzle {
       };
     }
 
-    const loudness = rushed ? 1.15 : 0.65;
+    const loudness = 0.65;
     this.emitNoise({ ...this.panelPosition }, loudness);
     return {
-      outcome: rushed ? 'spark' : 'flipped',
+      outcome: 'flipped',
       loudnessEmitted: loudness,
-      message: rushed
-        ? `SPARK! ${def.label} tripped loud (${active}/${this.states.length}) — wait between flips`
-        : `${def.label} engaged (${active}/${this.states.length})`,
+      message: `${def.label} engaged (${active}/${this.states.length})`,
       activeCount: active,
       total: this.states.length,
     };
@@ -137,6 +170,7 @@ export class ControlRoomPuzzle {
   reset(): void {
     this.solved = false;
     this.timeSinceLastFlip = 99;
+    this.consecutiveSparks = 0;
     this.states.fill(false);
   }
 }
@@ -145,6 +179,38 @@ export class ControlRoomPuzzle {
  * 3D Control Room breaker panel placed inside house site[2] of `src/world/map.ts`
  * (center: x=32, z=30, width=7, depth=6, front door at z=33, hide locker at x=33.6, z=27.7).
  */
+function makeWiringDiagram(solution: readonly number[]): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas'); canvas.width = 420; canvas.height = 260;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#e4d5ae'; ctx.fillRect(0, 0, 420, 260);
+  ctx.strokeStyle = '#392d20'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, 410, 250);
+  ctx.fillStyle = '#241b12'; ctx.font = 'bold 22px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('FLIP BREAKERS IN ORDER (1 → 4)', 210, 34);
+  ctx.font = '14px sans-serif'; ctx.fillStyle = '#5c2419';
+  ctx.fillText('Wait 4s before flipping Mirror Wing', 210, 56);
+  const colors = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a'];
+  solution.forEach((id, step) => {
+    const y = 92 + step * 40;
+    ctx.strokeStyle = colors[id]; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(46, y); ctx.lineTo(330, y); ctx.stroke();
+    ctx.fillStyle = '#241b12'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(`${step + 1}. ${CONTROL_BREAKERS[id].label}`, 52, y - 10);
+    ctx.textAlign = 'right'; ctx.fillText(String(step + 1), 372, y + 6);
+  });
+  return new THREE.CanvasTexture(canvas);
+}
+
+function makeBreakerLabel(label: string, hex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 48;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1b1a17'; ctx.fillRect(0, 0, 160, 48);
+  ctx.strokeStyle = hex; ctx.lineWidth = 5; ctx.strokeRect(3, 3, 154, 42);
+  ctx.fillStyle = '#f2e8cf'; ctx.font = 'bold 18px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, 80, 24);
+  return new THREE.CanvasTexture(canvas);
+}
+
 export function createControlRoom(scene: THREE.Scene, options: ControlRoomOptions = {}) {
   const puzzle = new ControlRoomPuzzle(options);
 
@@ -153,6 +219,44 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
   const cabinet = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.0, 0.35), panelMat);
   cabinet.position.set(30.8, 1.1, 27.35);
   scene.add(cabinet);
+  const diagram = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.0), new THREE.MeshBasicMaterial({ map: makeWiringDiagram(puzzle.solution) }));
+  diagram.position.set(33.8, 1.85, 27.38); scene.add(diagram);
+
+  // Hand-written warning sign taped to the breaker panel
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 256; signCanvas.height = 96;
+  const sg = signCanvas.getContext('2d')!;
+  sg.fillStyle = '#e6d8a8'; sg.fillRect(0, 0, 256, 96);
+  sg.fillStyle = '#6b1814'; sg.font = 'bold 20px Georgia'; sg.textAlign = 'center';
+  sg.fillText('SHORTED COIL!', 128, 36);
+  sg.fillStyle = '#1f1810'; sg.font = 'bold 17px Georgia';
+  sg.fillText('WAIT 4s ON MIRROR WING', 128, 68);
+  const tapedSign = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.36), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(signCanvas) }));
+  tapedSign.position.set(30.8, 2.02, 27.54);
+  scene.add(tapedSign);
+
+  // Spark/ember particle burst on wrong order / fast flip
+  const emberCount = 24;
+  const emberPos = new Float32Array(emberCount * 3);
+  const emberVel = Array.from({ length: emberCount }, () => new THREE.Vector3());
+  const emberLife = new Float32Array(emberCount);
+  for (let i = 0; i < emberCount; i += 1) emberPos[i * 3 + 1] = -50;
+  const emberGeo = new THREE.BufferGeometry();
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+  const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({ color: 0xffa838, size: 0.07, transparent: true, opacity: 0.9, depthWrite: false }));
+  embers.frustumCulled = false;
+  scene.add(embers);
+  let embersActive = false;
+  const triggerEmbers = (originX: number) => {
+    embersActive = true;
+    for (let i = 0; i < emberCount; i += 1) {
+      emberPos[i * 3] = originX + (Math.random() - 0.5) * 0.25;
+      emberPos[i * 3 + 1] = 1.2 + (Math.random() - 0.5) * 0.25;
+      emberPos[i * 3 + 2] = 27.65;
+      emberVel[i].set((Math.random() - 0.5) * 2.4, 0.4 + Math.random() * 1.8, 0.4 + Math.random() * 1.4);
+      emberLife[i] = 0.35 + Math.random() * 0.45;
+    }
+    emberGeo.attributes.position.needsUpdate = true;
+  };
 
   const xs = [29.6, 30.4, 31.2, 32.0];
   const leverZ = 27.58;
@@ -160,6 +264,7 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
   leverMat.color.setHex(0x7a7971).multiplyScalar(0.78);
   leverMat.metalness = 0.5;
 
+  const breakerHex = ['#d93b3b', '#e39a2d', '#3b82d9', '#39b56a'];
   const visuals = CONTROL_BREAKERS.map((def, i) => {
     const x = xs[i];
     const lever = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.38, 0.14), leverMat);
@@ -170,6 +275,13 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), bulbMat);
     bulb.position.set(x, 1.62, 27.55);
     scene.add(bulb);
+
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.2),
+      new THREE.MeshBasicMaterial({ map: makeBreakerLabel(def.label, breakerHex[i]) }),
+    );
+    plate.position.set(x, 1.42, 27.55);
+    scene.add(plate);
 
     return { x, def, lever, bulbMat, tilt: -0.45 };
   });
@@ -198,12 +310,15 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
       if (res.outcome === 'spark' || res.outcome === 'solved') {
         sparkFlash = res.outcome === 'solved' ? 1.8 : 1.1;
       }
+      if (res.outcome === 'spark') triggerEmbers(visuals[idx].x);
       return res.message;
     }
 
+    const nextStep = puzzle.getActiveCount() + 1;
+    const targetName = CONTROL_BREAKERS[puzzle.solution[puzzle.getActiveCount()]].label;
     return puzzle.states[idx]
-      ? `${CONTROL_BREAKERS[idx].label} is ON`
-      : `Press E to flip ${CONTROL_BREAKERS[idx].label} breaker (makes noise)`;
+      ? `${CONTROL_BREAKERS[idx].label} is ON (Next: #${nextStep} ${targetName})`
+      : `Press E to flip ${CONTROL_BREAKERS[idx].label} — Diagram order #${nextStep}: ${targetName}`;
   };
 
   const update = (dt: number): void => {
@@ -223,6 +338,17 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
       strobeMat.color.setHex(Math.sin(sparkFlash * 28) > 0 ? 0xff2a2a : 0x551111);
     } else {
       strobeMat.color.setHex(puzzle.isSolved() ? 0x166534 : 0x2a1414);
+    }
+    if (embersActive) {
+      const pos = emberGeo.attributes.position as THREE.BufferAttribute;
+      let alive = false;
+      for (let i = 0; i < emberCount; i += 1) {
+        if (emberLife[i] <= 0) { pos.setY(i, -50); continue; }
+        alive = true; emberLife[i] -= dt; emberVel[i].y -= 6 * dt;
+        pos.setXYZ(i, pos.getX(i) + emberVel[i].x * dt, pos.getY(i) + emberVel[i].y * dt, pos.getZ(i) + emberVel[i].z * dt);
+      }
+      pos.needsUpdate = true;
+      if (!alive) embersActive = false;
     }
   };
 
