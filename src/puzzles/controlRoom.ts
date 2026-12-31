@@ -209,10 +209,10 @@ function makeWiringDiagram(solution: readonly number[]): THREE.CanvasTexture {
   solution.forEach((id, step) => {
     const y = 94 + step * 40;
     ctx.strokeStyle = colors[id]; ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.moveTo(46, y); ctx.lineTo(330, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(46, y); ctx.lineTo(350, y); ctx.stroke();
     ctx.fillStyle = '#241b12'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'left';
     ctx.fillText(`${step + 1}. ${CONTROL_BREAKERS[id].label}`, 52, y - 10);
-    ctx.textAlign = 'right'; ctx.fillText(String(step + 1), 372, y + 6);
+    ctx.textAlign = 'right'; ctx.fillText(String(step + 1), 392, y + 6);
   });
   return new THREE.CanvasTexture(canvas);
 }
@@ -233,8 +233,8 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
 
   const panelMat = pbr(0x1b1e21, 0x55524b, 'rust', 2, 0.94, 1.8, { seed: 611, weather: 0.72 });
   panelMat.metalness = 0.42;
-  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.0, 0.35), panelMat);
-  cabinet.position.set(30.8, 1.1, 27.35);
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.0, 0.35), panelMat);
+  cabinet.position.set(31.1, 1.1, 27.35);
   scene.add(cabinet);
   const diagram = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.0), new THREE.MeshBasicMaterial({ map: makeWiringDiagram(puzzle.solution) }));
   diagram.position.set(33.8, 1.85, 27.38); scene.add(diagram);
