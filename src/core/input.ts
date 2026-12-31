@@ -40,6 +40,13 @@ export class Input {
       if (this.touch) this.createTouchUi(canvas);
     }, { once: true });
     canvas.addEventListener('click', lock);
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('mousedown', e => {
+      if (e.button === 2 && this.started) {
+        e.preventDefault();
+        this.used = true;
+      }
+    });
     document.addEventListener('pointerlockerror', () => { this.lockRequestFailed = true; });
     addEventListener('mousemove', e => {
       if (document.pointerLockElement) { this.lookX += e.movementX; this.lookY += e.movementY; }
