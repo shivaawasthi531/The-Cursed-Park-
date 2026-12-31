@@ -257,10 +257,11 @@ export function createPumpHouse(scene: THREE.Scene, options: PumpPuzzleOptions =
 
   // Mount PSI plaque cleanly on the unobstructed right wall facing inward (-X).
   const plaque = new THREE.Mesh(
-    new THREE.PlaneGeometry(5.2, 1.25),
+    new THREE.PlaneGeometry(4.8, 1.18),
     new THREE.MeshBasicMaterial({ map: makePressurePlaque(pressureByValve) }),
   );
-  plaque.position.set(34.3, 2.32, -36.82);
+  plaque.position.set(37.82, 2.02, -33.8);
+  plaque.rotation.y = -Math.PI / 2;
   scene.add(plaque);
   const note = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.34), new THREE.MeshBasicMaterial({ color: 0xe8ddb8, side: THREE.DoubleSide }));
   note.position.set(37.1, 0.7, -35.2); note.rotation.x = -Math.PI / 2; scene.add(note);
