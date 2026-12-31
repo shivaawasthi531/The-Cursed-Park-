@@ -1,166 +1,150 @@
-<div align="center">
+<p align="center">
+  <img src="./horror-banner.svg" alt="The Cursed Park banner" width="100%" />
+</p>
 
-<img src="banner.svg" alt="The Cursed Park: a moonlit amusement park with a veiled figure on the path" width="100%">
+<h1 align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Creepster&size=52&duration=3500&pause=1500&color=E0261C&center=true&vCenter=true&width=800&height=80&lines=THE+CURSED+PARK" alt="The Cursed Park" />
+</h1>
 
-<br>
+<h3 align="center">🌕 E S C A P E &nbsp; B E F O R E &nbsp; 4 🌕</h3>
 
-<img src="icon.svg" alt="The Cursed Park icon" width="110">
+<p align="center">
+  <img src="https://readme-typing-svg.demolab.com?font=Special+Elite&size=20&duration=3000&pause=1000&color=D8C3A0&center=true&vCenter=true&width=700&height=40&lines=The+gates+are+locked...;The+park+is+awake...;Something+is+watching+you..." alt="The gates are locked. The park is awake." />
+</p>
 
-### The gates are locked. The park is awake.
+<p align="center"><i>🎮 A first-person 3D spooky escape game set in a cursed amusement park under a full moon.</i></p>
 
-A first-person 3D horror-puzzle game that runs in your browser.
+<p align="center">
+  <img src="https://img.shields.io/badge/status-in%20development-orange?style=for-the-badge" alt="Status" />
+  <img src="https://img.shields.io/badge/license-MIT-blue?style=for-the-badge" alt="License" />
+  <img src="https://img.shields.io/badge/version-0.1.0-red?style=for-the-badge" alt="Version" />
+</p>
 
-[![Play now](https://img.shields.io/badge/▶_PLAY_NOW-8B0000?style=for-the-badge)](https://the-cursed-park.shivaawasthi531.workers.dev)
-
-![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
-![Three.js](https://img.shields.io/badge/Three.js-000000?style=flat-square&logo=threedotjs&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Rapier](https://img.shields.io/badge/Rapier-physics-ff6b6b?style=flat-square)
-![Howler.js](https://img.shields.io/badge/Howler.js-audio-ffca28?style=flat-square)
-
-[The Night](#-the-night) · [Features](#-features) · [Get started](#get-started) · [Controls](#controls) · [Team](#-team)
-
-</div>
-
----
-
-## 🌕 The night
-
-> *Everyone in town has heard about the old park. By day, the only one inside is a harmless madman who talks to the empty swings. Nobody asks what he becomes at night.*
-
-Arav wakes on a cold bench as the clock strikes twelve. The gates are locked and something is moving through the fog. Find what you need and get out before **4:00 a.m.**
-
-| 🕛 12–1 a.m. | 🕐 1–3 a.m. | 🕒 3–4 a.m. | 🕓 4 a.m. |
-|:---:|:---:|:---:|:---:|
-| Learn the park | Search and solve | **Evil hour** | The gates vanish |
-
-## 🔦 Features
-
-| | |
-|---|---|
-| 🎡 **A park to explore** | Fog, moonlight, pole lamps, houses, rides and tunnels |
-| 👁️ **Something is listening** | It patrols, investigates sounds and gives chase |
-| 🧩 **Linked puzzles** | Garden shed, control room, pump house and mirror house |
-| 🩸 **Horror moments** | Sudden encounters, sound cues and cinematic colour grading |
-| 📖 **Two endings** | Find all four diary pages to change how it ends |
-| 📱 **Desktop and touch** | Mouse and keyboard, or on-screen controls |
-
-> **Status:** in active development.
+<p align="center">🚧 <b>This project is currently in development.</b> Features may change, and bugs are expected.</p>
 
 ---
 
-## Get started
+## 📖 About The Game
 
-### Requirements
+You wake up trapped inside **The Cursed Park**, an abandoned amusement park that comes alive under the full moon. 🌕
 
-- [Node.js](https://nodejs.org/) 20 or newer
-- npm (included with Node.js)
-- A modern browser with WebGL support
+The gates lock at **4:00 AM**. You have until then to escape... or become part of the park forever. 👻
 
-### Run locally
+Explore dark rides, haunted attractions, and fog-filled pathways while something watches from the shadows. 🦇
+
+---
+
+## ✨ Planned Features
+
+| Feature | Description |
+|---------|-------------|
+| 🕹️ **First-Person Exploration** | Immersive free-roam movement through the park |
+| 🌑 **Full-Moon Night Atmosphere** | Dark sky with volumetric fog for maximum spookiness |
+| 🏗️ **Detailed Geometry** | High-quality models with PBR textures |
+| 🦇 **Dynamic Bats** | Bats that fly away every 6 seconds |
+| ⚡ **Frustum Culling** | Optimized rendering for smooth performance |
+| 🔊 **Spatial Audio** | Haunting sounds powered by Howler.js |
+
+---
+
+## 🛠️ Tech Stack
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Three.js-000000?style=for-the-badge&logo=three.js&logoColor=white" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" />
+  <img src="https://img.shields.io/badge/Rapier-FF6B6B?style=for-the-badge&logo=rust&logoColor=white" />
+  <img src="https://img.shields.io/badge/Howler.js-FFA500?style=for-the-badge&logo=javascript&logoColor=white" />
+  <img src="https://img.shields.io/badge/Capacitor-119EFF?style=for-the-badge&logo=capacitor&logoColor=white" />
+</p>
+
+---
+
+## 🚀 Getting Started
+
+### 📋 Prerequisites
+
+- 🟢 [Node.js](https://nodejs.org/) (latest LTS)
+- 📦 npm or yarn
+
+### ⚙️ Installation
 
 ```bash
+# 1. Clone the repository
 git clone https://github.com/shivaawasthi531/The-Cursed-Park-.git
+
+# 2. Navigate into the project
 cd The-Cursed-Park-
+
+# 3. Install dependencies
 npm install
+
+# 4. Start the development server
 npm run dev
 ```
 
-Open the local URL printed by Vite. Click **Start** in the game to begin. The
-first interaction also enables game audio in browsers that restrict autoplay.
+---
 
-### Production build
+## 🎮 Controls
 
-```bash
-npm run build
-```
+| Key | Action |
+|-----|--------|
+| W A S D | Move |
+| Mouse | Look around |
+| Shift | Sprint |
+| E | Interact |
+| Esc | Pause menu |
 
-The build runs the TypeScript check and creates the production site in `dist/`.
+---
 
-## Controls
-
-| Action | Keyboard / mouse | Touch |
-|---|---|---|
-| Move | `W` `A` `S` `D` | Left virtual stick |
-| Look | Mouse | Right virtual stick |
-| Run | Hold `Shift` | Hold **RUN** |
-| Crouch | Hold `C` | **DUCK** |
-| Interact | `E` | **USE** |
-| Open / close diary | `J` | **DIARY** |
-| Pause | `P` or release pointer lock | — |
-
-On desktop, click **Start** to enter the game and lock the pointer. Press
-`Esc` to release it and pause. Click **Resume** to return.
-
-## How to play
-
-1. **Explore carefully.** Look around the park and search its buildings for
-   tools, clues, and routes forward.
-2. **Use stealth.** Crouch to move quietly and hide when the entity is close.
-   Running is faster, but makes more noise.
-3. **Follow the puzzle chain.** The control room restores power for the mirror
-   house; the pump house and tunnels provide another route to essential items.
-   Use what you find to open the exit.
-4. **Watch the clock.** Make it to the gate before 4 a.m. Collect all four
-   diary pages if you want to uncover the alternate ending.
-
-## Technology
-
-| Area | Tools | Role |
-|---|---|---|
-| Rendering | Three.js | Real-time 3D scene, camera, materials, and lighting |
-| Physics | Rapier 3D | Character movement, collision, and world physics |
-| Language | TypeScript | Game systems and application logic |
-| Development and build | Vite | Local development server and production bundling |
-| Audio | Howler.js | Music, movement loops, ambience, and sound effects |
-| Platform integration | CrazyGames SDK | Optional game-platform lifecycle integration |
-
-The game runs client-side in the browser. The world, gameplay systems, and
-audio are organized as small modules rather than relying on a game-engine
-editor or a required application server.
-
-## Project map
+## 📂 Project Structure
 
 ```text
-src/
-├── audio/       Music, ambience, footsteps, and sound effects
-├── core/        Game startup, frame loop, input, clock, and save data
-├── enemy/       Enemy senses, movement, and behavior
-├── platform/    Optional platform SDK integration
-├── player/      Player controller, hiding, and inventory
-├── puzzles/     Control room, garden shed, mirror house, and pump house
-├── render/      Cinematic color grading and post-processing
-├── shared/      Shared configuration, events, and types
-├── ui/          HUD, diary, menus, map, stats, and jumpscare
-└── world/       Park map, lighting, sky, rides, tunnels, and gates
+The-Cursed-Park-/
+├── 📁 src/
+│   ├── 🎮 game/          # Core game logic
+│   ├── 🧩 components/    # Reusable Three.js components
+│   ├── 🌍 world/         # Park environment & assets
+│   ├── 🔊 audio/         # Howler.js sound manager
+│   └── 📜 types/         # TypeScript definitions
+├── 📁 public/
+│   ├── 🖼️ textures/      # PBR textures
+│   └── 🎵 sounds/        # Audio files
+├── 📄 index.html
+├── 📄 package.json
+└── 📄 vite.config.ts
 ```
 
-## Development
+---
 
-```bash
-npm run dev      # Start the Vite development server
-npm run build    # Type-check and create the production build
-```
+## 🗺️ Roadmap
 
-### Helpful notes
+- [x] 🎨 Project setup & tooling
+- [x] 🌑 Base environment & lighting
+- [ ] 🕹️ First-person controller
+- [ ] 🏗️ Park geometry & rides
+- [ ] 🦇 Dynamic bat system
+- [ ] 🔊 Spatial audio integration
+- [ ] 👻 AI enemy / scare system
+- [ ] 📱 Capacitor mobile build
+- [ ] 🎉 Full release
 
-- **No sound?** Click or tap the game once; browsers may block audio before a
-  user gesture.
-- **Mouse look is unavailable?** Use a browser that supports Pointer Lock, then
-  click **Start** to request it.
-- **Black screen or rendering issues?** Check that browser hardware
-  acceleration and WebGL are enabled and that your graphics drivers are up to
-  date.
-- **Testing a change?** Run `npm run build` before submitting it.
+---
 
-## 🤝 Team
+## 👥 Team
 
-| [Shiva Awasthi](https://github.com/shivaawasthi531) | Samarth Sharma |
-|:---:|:---:|
-| Player, world, UI, platform | Enemy, clock, rides, audio, puzzles |
+<table align="center">
+  <tr>
+    <td align="center"><b>👨‍💻 Shiva Awasthi</b><br/><sub>Developer</sub></td>
+    <td align="center"><b>👨‍💻 Samarth Sharma</b><br/><sub>Developer</sub></td>
+  </tr>
+</table>
 
-<div align="center">
+---
 
-**Don’t look back.**
+## 📜 License
 
-</div>
+This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
+
+<p align="center"><b>🌕 Escape before 4... if you can. 👻</b></p>
+<p align="center">Made with ❤️ and a little bit of fear by Shiva & Samarth</p>
