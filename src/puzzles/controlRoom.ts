@@ -331,11 +331,9 @@ export function createControlRoom(scene: THREE.Scene, options: ControlRoomOption
       return res.message;
     }
 
-    const nextStep = puzzle.getActiveCount() + 1;
-    const targetName = CONTROL_BREAKERS[puzzle.solution[puzzle.getActiveCount()]].label;
     return puzzle.states[idx]
-      ? `${CONTROL_BREAKERS[idx].label} is ON (Next: #${nextStep} ${targetName})`
-      : `Press E to flip ${CONTROL_BREAKERS[idx].label} — Diagram order #${nextStep}: ${targetName}`;
+      ? `${CONTROL_BREAKERS[idx].label} is ON`
+      : `Press E to flip ${CONTROL_BREAKERS[idx].label}`;
   };
 
   const update = (dt: number): void => {
