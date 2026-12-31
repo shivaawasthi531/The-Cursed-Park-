@@ -247,6 +247,13 @@ export async function startGame() {
     currentStuck = false;
     if (start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
       safe('clock', () => nightClock.update(dt), undefined);
+      const evil = nightClock.isEvilHour();
+      hud.setClock(nightClock.getFormattedTime(), evil);
+      hud.stamina(player.getStamina(), player.isExhausted());
+      if (evil && !enemiesDisabled) {
+        const pulse = 0.28 + 0.16 * (0.5 + 0.5 * Math.sin(performance.now() * 0.005));
+        grade.setDanger(Math.max(lastEnemyDanger, pulse));
+      }
       const stuck = safe('jumpscare', () => scare(dt, player.state.hidden), false);
       currentStuck = stuck;
       if (stuck) { input.lookX = input.lookY = 0; }
@@ -259,7 +266,7 @@ export async function startGame() {
         safe('shed puzzle', () => shed(p, use), ''), safe('pump puzzle', () => pump(p, use), ''),
         safe('control puzzle', () => control(p, use), ''), safe('mirror puzzle', () => mirror(p, use), ''),
         safe('CCTV room', () => cctv(p, use), ''), safe('rides interaction', () => rides(p, use), ''),
-        safe('tunnel interaction', () => tunnels(p, use), ''), safe('gate interaction', () => gates(p, use), ''),
+        safe('gate interaction', () => gates(p, use), ''),
         safe('diary', () => diary.update(dt, p, use), ''),
         safe('dropped items', () => {
           for (let idx = droppedItems.length - 1; idx >= 0; idx -= 1) {
@@ -282,7 +289,7 @@ export async function startGame() {
       ];
       const riding = rides.controller.isRidingFerris();
       hud.prompt(
-        stuck ? 'JUMPSCARE — move is frozen briefly'
+        stuck ? ''
           : enemiesDisabled && !riding ? `${texts.find(t => t) ?? ''} [DEV: Enemies OFF — F9]`.trim()
           : texts.find(t => t) ?? input.pointerHint(),
       );
