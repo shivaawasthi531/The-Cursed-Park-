@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { emit, on } from '../shared/events';
 import type { Vec3 } from '../shared/types';
 import { pbr } from './textures';
@@ -47,9 +48,9 @@ function compassDirection(from: Vec3, to: Vec3): string {
 }
 
 /**
- * Pure Rides state & mechanics controller (all inert until Control Room restores power):
+ * Pure Rides state & mechanics controller:
  * - Carousel: exposes a `noiseDampening` zone that masks footstep noise when powered.
- * - Ferris wheel: riding reveals the enemy's current position / direction within range.
+ * - Ferris wheel: starts turning at 3 a.m.; riding reveals the enemy within range.
  * - Toy train: fast east-west traversal route that emits loud `playerNoise` events.
  * - Swings: startle jolt triggered by proximity or random timer for atmosphere.
  */
@@ -72,6 +73,7 @@ export class RidesController {
 
   // Ferris wheel
   ferrisAngle = 0;
+  private ferrisStarted = false;
   private ridingFerris = false;
   private lastReveal: EnemyReveal | null = null;
 
@@ -92,6 +94,10 @@ export class RidesController {
     this.emitNoise = options.emitNoise ?? ((position, loudness) => emit('playerNoise', { position, loudness }));
     this.onEnemyRevealed = options.onEnemyRevealed;
     this.onSwingsStartle = options.onSwingsStartle;
+
+    on('hourChanged', ({ hour }) => {
+      if (hour >= 3) this.ferrisStarted = true;
+    });
 
     if (options.subscribeToEvents !== false) {
       on('puzzleSolved', ({ reward }) => {
@@ -179,13 +185,15 @@ export class RidesController {
   }
 
   update(dt: number, playerPos?: Vec3, enemyPos?: Vec3): void {
-    if (dt <= 0 || !this.powered) return;
+    if (dt <= 0) return;
+
+    if (this.ferrisStarted) this.ferrisAngle += dt * 0.35;
+    if (!this.powered) return;
 
     // Carousel spins smoothly while powered.
     this.carouselAngle += dt * 0.65;
 
-    // Ferris wheel turns & reveals enemy area when riding.
-    this.ferrisAngle += dt * 0.35;
+    // Riding reveals the enemy area.
     if (this.ridingFerris && enemyPos) {
       const origin = { x: RIDE_POSITIONS.ferris.x, y: 0, z: RIDE_POSITIONS.ferris.z };
       const dist = Math.hypot(enemyPos.x - origin.x, enemyPos.z - origin.z);
@@ -251,6 +259,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const fadedRed = peelingPaint.clone(); fadedRed.color.setHex(0x653536);
   const fadedCream = peelingPaint.clone(); fadedCream.color.setHex(0x625b4f);
   const fadedBlue = peelingPaint.clone(); fadedBlue.color.setHex(0x363e4a);
+  const frameMat = rustedMetal;
 
   // 1. Carousel (West-North plaza)
   const carousel = new THREE.Group();
@@ -286,28 +295,53 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   // 2. Ferris Wheel (East-North plaza)
   const ferrisBase = new THREE.Group();
   ferrisBase.position.set(RIDE_POSITIONS.ferris.x, 0, RIDE_POSITIONS.ferris.z);
-  const frameMat = rustedMetal;
-  for (const s of [-0.7, 0.7]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7.5, 0.35), frameMat);
-    leg.position.set(s, 3.5, 0);
-    ferrisBase.add(leg);
-  }
-  const wheelGroup = new THREE.Group();
-  wheelGroup.position.set(0, 6.2, 0);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.16, 8, 28), frameMat);
-  rim.rotation.y = Math.PI / 2;
-  wheelGroup.add(rim);
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2;
-    const car = new THREE.Mesh(
-      new THREE.BoxGeometry(0.9, 0.75, 0.75),
-      i % 2 ? fadedRed : fadedCream,
-    );
-    car.position.set(0, Math.sin(a) * 4.6, Math.cos(a) * 4.6);
-    wheelGroup.add(car);
-  }
-  ferrisBase.add(wheelGroup);
   scene.add(ferrisBase);
+  let wheelGroup: THREE.Group | null = null;
+  new GLTFLoader().load(
+    '/models/pripyat_ferris_wheel.glb',
+    gltf => {
+      const model = gltf.scene;
+      model.updateMatrixWorld(true);
+      const modelBounds = new THREE.Box3().setFromObject(model);
+      const modelSize = modelBounds.getSize(new THREE.Vector3());
+      const scale = 12.4 / Math.max(modelSize.y, 0.001);
+      model.scale.setScalar(scale);
+      model.updateMatrixWorld(true);
+      modelBounds.setFromObject(model);
+      const modelCenter = modelBounds.getCenter(new THREE.Vector3());
+      model.position.set(-modelCenter.x, -modelBounds.min.y, -modelCenter.z);
+      model.updateMatrixWorld(true);
+
+      const sceneRoot = model.getObjectByName('GLTF_SceneRootNode');
+      if (!sceneRoot) {
+        console.error('[rides] Ferris wheel model is missing its scene root');
+        return;
+      }
+
+      // The GLB lists its 10 fixed support pieces before the rotating wheel assembly.
+      const rotatingParts = sceneRoot.children.slice(10);
+      const rotatingBounds = new THREE.Box3();
+      for (const part of rotatingParts) {
+        rotatingBounds.union(new THREE.Box3().setFromObject(part));
+      }
+      wheelGroup = new THREE.Group();
+      wheelGroup.position.copy(model.worldToLocal(rotatingBounds.getCenter(new THREE.Vector3())));
+      model.add(wheelGroup);
+      model.updateMatrixWorld(true);
+      for (const part of rotatingParts) wheelGroup.attach(part);
+
+      model.traverse(object => {
+        if (object instanceof THREE.Mesh) {
+          object.castShadow = true;
+          object.receiveShadow = true;
+        }
+      });
+      ferrisBase.add(model);
+      wheelGroup.rotation.x = controller.ferrisAngle;
+    },
+    undefined,
+    error => console.error('[rides] Failed to load Ferris wheel model:', error),
+  );
 
   // 3. Toy Train (East-West rails across z = 4)
   const trackLen = RIDE_POSITIONS.trainEast.x - RIDE_POSITIONS.trainWest.x;
@@ -388,7 +422,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
   const update = (dt: number, playerPos?: Vec3, enemyPos?: Vec3): void => {
     controller.update(dt, playerPos, enemyPos);
     carousel.rotation.y = controller.carouselAngle;
-    wheelGroup.rotation.x = controller.ferrisAngle;
+    if (wheelGroup) wheelGroup.rotation.x = controller.ferrisAngle;
     const tp = controller.getTrainPosition();
     trainMesh.position.set(tp.x, tp.y, tp.z);
     swingPivot.rotation.x = controller.swingAngle;
