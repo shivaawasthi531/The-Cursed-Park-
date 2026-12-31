@@ -398,7 +398,7 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
     const nearCarousel = Math.hypot(RIDE_POSITIONS.carousel.x - p.x, RIDE_POSITIONS.carousel.z - p.z) < 5.5;
 
     if (!controller.isPowered()) {
-      if (nearFerris || nearCarousel || nearTrainW || nearTrainE) {
+      if (nearFerris || nearCarousel) {
         return 'Ride has no power — restore the Control Room first';
       }
       return '';
@@ -413,13 +413,6 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
           : 'Ferris view: Scanning park... — Press E to exit';
       }
       return 'Press E to ride Ferris wheel (reveals enemy area)';
-    }
-
-    if (nearTrainW || nearTrainE) {
-      if (use) controller.startTrain();
-      return controller.isTrainRunning()
-        ? 'Toy train running! (LOUD noise!)'
-        : 'Press E to start toy train (fast travel, loud noise)';
     }
 
     if (nearCarousel) {
@@ -438,8 +431,6 @@ export function createRides(scene: THREE.Scene, options: RidesOptions = {}) {
       wheelGroup.rotation[wheelAxis] = -controller.ferrisAngle;
     }
     ferrisLight.intensity = controller.isPowered() ? 18 : 0;
-    const tp = controller.getTrainPosition();
-    trainMesh.position.set(tp.x, tp.y, tp.z);
     swingPivot.rotation.x = controller.swingAngle;
   };
 
