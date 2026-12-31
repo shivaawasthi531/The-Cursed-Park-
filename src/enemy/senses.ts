@@ -39,14 +39,18 @@ export interface EnemySensesOptions {
   lineOfSightCheck?: (from: Vec3, to: Vec3) => boolean;
   /** Live enemy position getter so noise events never use stale coords. */
   getEnemyPosition?: () => Vec3;
+  sightRange?: number;
+  evilHourSightRange?: number;
+  visionConeDegrees?: number;
+  hearingRangeMultiplier?: number;
   /** Subscribe to the shared event bus (default: true). */
   subscribeToEvents?: boolean;
 }
 
 export const ENEMY_SENSE_CONFIG = {
-  // Sight tuned for park fog (CONFIG.fog = 0.085 -> ~16-20m practical range)
-  sightRange: 16,
-  evilHourSightRange: 21,
+  // With CONFIG.fog at 0.022, the entity sees landmarks clearly and players at a fair mid-range.
+  sightRange: 24,
+  evilHourSightRange: 30,
   visionConeDegrees: 95,
   proximitySightRange: 2.4,
   enemyEyeHeight: 1.75,
@@ -113,6 +117,10 @@ export class EnemySenses {
   private obstacles: ObstacleBox[];
   private lineOfSightCheck?: (from: Vec3, to: Vec3) => boolean;
   private getEnemyPosition?: () => Vec3;
+  private sightRange: number;
+  private evilHourSightRange: number;
+  private visionConeDegrees: number;
+  private hearingRangeMultiplier: number;
 
   private enemyPosition: Vec3 = { x: 0, y: 0, z: 0 };
   private isEvilHour = false;
@@ -124,6 +132,10 @@ export class EnemySenses {
     this.obstacles = options.obstacles ?? [];
     this.lineOfSightCheck = options.lineOfSightCheck;
     this.getEnemyPosition = options.getEnemyPosition;
+    this.sightRange = options.sightRange ?? ENEMY_SENSE_CONFIG.sightRange;
+    this.evilHourSightRange = options.evilHourSightRange ?? ENEMY_SENSE_CONFIG.evilHourSightRange;
+    this.visionConeDegrees = options.visionConeDegrees ?? ENEMY_SENSE_CONFIG.visionConeDegrees;
+    this.hearingRangeMultiplier = options.hearingRangeMultiplier ?? 1;
 
     if (options.subscribeToEvents !== false) {
       on('playerNoise', ({ position, loudness }) => this.handleNoise(position, loudness));
@@ -151,8 +163,8 @@ export class EnemySenses {
 
   getEffectiveHearingRange(): number {
     return this.isEvilHour
-      ? ENEMY_SENSE_CONFIG.hearingBaseRange * ENEMY_SENSE_CONFIG.evilHourHearingMultiplier
-      : ENEMY_SENSE_CONFIG.hearingBaseRange;
+      ? ENEMY_SENSE_CONFIG.hearingBaseRange * ENEMY_SENSE_CONFIG.evilHourHearingMultiplier * this.hearingRangeMultiplier
+      : ENEMY_SENSE_CONFIG.hearingBaseRange * this.hearingRangeMultiplier;
   }
 
   getEffectiveHearingThreshold(): number {
@@ -163,8 +175,8 @@ export class EnemySenses {
 
   getEffectiveSightRange(): number {
     return this.isEvilHour
-      ? ENEMY_SENSE_CONFIG.evilHourSightRange
-      : ENEMY_SENSE_CONFIG.sightRange;
+      ? this.evilHourSightRange
+      : this.sightRange;
   }
 
   handleNoise(position: Vec3, loudness: number): boolean {
@@ -265,7 +277,7 @@ export class EnemySenses {
     const effectiveSightRange = this.getEffectiveSightRange();
     const effectiveHearingRange = this.getEffectiveHearingRange();
     const effectiveHearingThreshold = this.getEffectiveHearingThreshold();
-    const halfCone = ((ENEMY_SENSE_CONFIG.visionConeDegrees * Math.PI) / 180) * 0.5;
+    const halfCone = ((this.visionConeDegrees * Math.PI) / 180) * 0.5;
     const hidden = this.isPlayerHidden(player);
 
     let canSeePlayer = false;
