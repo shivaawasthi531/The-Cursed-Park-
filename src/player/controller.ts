@@ -100,16 +100,10 @@ export class Player {
     this.heldModel = this.torchModel;
     camera.add(this.torchModel);
 
-    // Very faint camera-space mist cone suggests scattered light without a volumetric pass.
-    const beamGeometry = new THREE.CylinderGeometry(2.05, 0.035, 15, 28, 1, true);
-    beamGeometry.rotateX(-Math.PI / 2);
-    this.beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({
-      color: 0x8398b8, transparent: true, opacity: 0.018, depthWrite: false,
-      side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    }));
-    this.beam.position.set(0, -0.02, -7.5);
-    this.beam.frustumCulled = false;
-    camera.add(this.beam);
+    // Fake cylinder beam removed — rely on the real SpotLight for a clean beam and less overdraw.
+    const beamGeometry = new THREE.BufferGeometry();
+    this.beam = new THREE.Mesh(beamGeometry, new THREE.MeshBasicMaterial({ visible: false }));
+    this.beam.visible = false;
     on('powerBlackout', ({ duration }) => {
       this.blackoutRemaining = Math.max(this.blackoutRemaining, duration);
     });
@@ -117,6 +111,14 @@ export class Player {
 
   setEncounterDanger(value: number): void {
     this.encounterDanger = THREE.MathUtils.clamp(value, 0, 1);
+  }
+
+  getStamina(): number {
+    return this.stamina;
+  }
+
+  isExhausted(): boolean {
+    return this.exhausted;
   }
 
   teleport(position: { x: number; z: number }): void {
@@ -150,7 +152,7 @@ export class Player {
         viewmodel.add(ring, shaft, toothA, toothB);
       } else {
         const modelName = item === 'hammer' ? 'hammer' : 'old_lock_and_key';
-        viewmodel = loadModel(modelName, item === 'hammer' ? 0.48 : 0.28, model => {
+        viewmodel = loadModel(modelName, item === 'hammer' ? 0.42 : 0.15, model => {
           model.traverse(object => {
             if (!(object instanceof THREE.Mesh)) return;
             const materials = Array.isArray(object.material) ? object.material : [object.material];
