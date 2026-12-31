@@ -214,7 +214,7 @@ export class Player {
       0.92 - this.encounterDanger * 0.1,
       0.84 + this.encounterDanger * 0.08,
     );
-    (this.beam.material as THREE.MeshBasicMaterial).opacity = torchActive ? 0.018 * this.flickerStrength : 0;
+    (this.beam.material as THREE.MeshBasicMaterial).opacity = torchActive ? 0.022 * this.flickerStrength : 0;
     if (this.torchGlow) this.torchGlow.visible = torchActive;
     this.yaw -= i.lookX * 0.0022;
     this.pitch = THREE.MathUtils.clamp(this.pitch - i.lookY * 0.0022, -1.4, 1.4);
@@ -225,7 +225,18 @@ export class Player {
     const moving = !s.hidden && dir.lengthSq() > 0.01;
     if (i.crouch) s.crouching = true;
     else if (!s.crouching || this.canStand()) s.crouching = false;
-    s.running = moving && i.run && !i.crouch;
+    const wantsRun = moving && i.run && !i.crouch;
+    s.running = wantsRun && !this.exhausted && this.stamina > 0;
+    if (s.running) {
+      // 10 seconds of continuous sprinting before empty.
+      this.stamina = Math.max(0, this.stamina - dt / 10);
+      this.staminaRest = 0;
+      if (this.stamina <= 0) this.exhausted = true;
+    } else if (this.stamina < 1) {
+      // Regenerates immediately when resting; full refill from 0 -> 100% in ~3.5s.
+      this.stamina = Math.min(1, this.stamina + dt / 3.5);
+      if (this.exhausted && this.stamina >= 0.2) this.exhausted = false;
+    }
     const speed = s.hidden ? 0 : s.crouching ? CONFIG.crouch : s.running ? CONFIG.run : CONFIG.walk;
     dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
     const beforeMovement = this.body.translation();
@@ -301,8 +312,8 @@ export class Player {
     if (this.switchAnim > 0) this.switchAnim = Math.max(0, this.switchAnim - dt);
     const swing = this.swingRemaining > 0 ? Math.sin((1 - this.swingRemaining / 0.28) * Math.PI) : 0;
     const raiseOffset = this.switchAnim > 0 ? -(this.switchAnim / 0.22) * 0.22 : 0;
-    const x = this.heldItem === 'torch' ? 0.24 : 0.3;
-    this.heldModel.position.set(x + sway, -0.2 + bob - sprintDrop + raiseOffset, this.heldItem === 'torch' ? -0.4 : -0.5);
+    const x = this.heldItem === 'torch' ? 0.28 : 0.3;
+    this.heldModel.position.set(x + sway, -0.22 + bob - sprintDrop + raiseOffset, this.heldItem === 'torch' ? -0.46 : -0.5);
     this.heldModel.rotation.set((s.running ? -0.18 : 0) - swing * 1.1, sway * 0.4, sway * 0.6);
     this.camera.updateMatrixWorld(true);
     const origin = this.camera.getWorldPosition(new THREE.Vector3());
