@@ -56,12 +56,34 @@ export class Player {
     target.position.set(0, -0.02, -8);
     camera.add(this.flashlight, target);
     this.flashlight.target = target;
-    this.torchModel = loadModel('flashlight', 0.36, model => {
+    this.torchModel = loadModel('flashlight', 0.3, model => {
+      // Auto-orient the replaced flashlight.glb horizontally along -Z in local space.
+      const localSize = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+      const pivot = new THREE.Group();
+      if (localSize.y >= localSize.x && localSize.y >= localSize.z) {
+        model.position.set(0, -localSize.y * 0.5, 0);
+        pivot.rotation.set(-Math.PI / 2, 0, 0);
+      } else if (localSize.x >= localSize.z) {
+        model.position.set(0, -localSize.y * 0.5, 0);
+        pivot.rotation.set(0, Math.PI / 2, 0);
+      } else {
+        model.position.set(0, -localSize.y * 0.5, 0);
+      }
+      pivot.add(model);
+      this.torchModel.add(pivot);
       model.traverse(object => {
         if (!(object instanceof THREE.Mesh)) return;
+        object.castShadow = false;
+        object.receiveShadow = false;
         const materials = Array.isArray(object.material) ? object.material : [object.material];
-        for (const material of materials) material.fog = false;
-        object.renderOrder = 3;
+        for (const material of materials) {
+          material.fog = false;
+          if (material instanceof THREE.MeshStandardMaterial) {
+            material.emissive.setHex(0x1f1c17);
+            material.emissiveIntensity = 0.45;
+          }
+        }
+        object.renderOrder = 10;
       });
       const glow = new THREE.Mesh(
         new THREE.SphereGeometry(0.018, 10, 8),
