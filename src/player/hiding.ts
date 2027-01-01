@@ -3,7 +3,7 @@ import type { HideSpot, PlayerState } from '../shared/types';
 
 export function createHiding(spots: HideSpot[], player: PlayerState) {
   return (use: boolean, moving = false): string => {
-    const near = spots.some(s => Math.hypot(s.x + 1.6 - player.position.x, s.z - player.position.z) < 1.8);
+    const near = spots.some(s => Math.hypot(s.x - player.position.x, s.z - player.position.z) < 1.65);
     if (player.hidden && moving) {
       player.hidden = false;
       emit('playerHidden', { hidden: false });
@@ -11,6 +11,6 @@ export function createHiding(spots: HideSpot[], player: PlayerState) {
       player.hidden = !player.hidden;
       emit('playerHidden', { hidden: player.hidden });
     }
-    return player.hidden ? 'Hidden. Press E or move to leave' : near ? 'Press E to hide' : '';
+    return player.hidden ? 'Hidden inside wardrobe. Press E or move to leave' : near ? 'Press E to hide in wardrobe' : '';
   };
 }
