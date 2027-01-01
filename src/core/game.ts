@@ -29,7 +29,12 @@ import { crazy } from '../platform/crazy';
 import { createClock } from './clock';
 import { emit, on } from '../shared/events';
 import { createGrade, GRADE } from '../render/grade';
+import { createDistanceCuller } from '../render/culler';
 import { CONFIG, RIDE_POSITIONS } from '../shared/config';
+import introVideoUrl from '../../WhatsApp Video 2027-01-01 at 1.44.28 PM.mp4';
+import hiddenEndingUrl from '../../Hidden.mp4';
+import successEndingUrl from '../../Success.mp4';
+import failedEndingUrl from '../../Failed.mp4';
 
 const TEST_ENEMY = false; // tuned M2 enemy AI active (flip true to fall back to testEnemy)
 
