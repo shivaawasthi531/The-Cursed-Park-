@@ -340,6 +340,11 @@ export class EnemyMovement {
     return this.yaw;
   }
 
+  /** Smoothly rotate facing angle in-place (used when scanning/checking inside buildings). */
+  setYaw(yaw: number): void {
+    this.yaw = normalizeAngle(yaw);
+  }
+
   setPose(position: Vec3, yaw = this.yaw): void {
     this.position = { x: position.x, y: position.y, z: position.z };
     this.yaw = yaw;
