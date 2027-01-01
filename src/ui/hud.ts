@@ -141,9 +141,31 @@ function renderGlbIcons(onReady: (icons: Partial<Record<HeldItem, string>>) => v
 
 export function createHud() {
   const el = (id: string) => document.getElementById(id)!;
-  const clock = el('clock'), info = el('info'), start = el('start');
+  const clock = el('clock'), info = el('info');
   clock.textContent = '12:00 a.m.';
-  start.innerHTML = '<h1>The Cursed Park</h1><p>WASD move, Shift run, C crouch, E use, F torch, G drop, 1–4 or Q switch item, J diary, M map, P pause.</p>';
+
+  const dayBadge = document.createElement('div');
+  dayBadge.id = 'tcp-day-hud';
+  dayBadge.style.cssText =
+    'position:fixed;top:14px;right:18px;z-index:9;pointer-events:none;' +
+    'display:flex;align-items:center;gap:10px;' +
+    'font-family:Georgia,serif;text-shadow:0 1px 4px #000;';
+  const dayLabel = document.createElement('div');
+  dayLabel.style.cssText = 'font-size:13px;letter-spacing:0.22em;color:#dfe6ff;opacity:0.86';
+  const heartsRow = document.createElement('div');
+  heartsRow.style.cssText = 'display:flex;gap:5px;font-size:13px;line-height:1';
+  dayBadge.append(dayLabel, heartsRow);
+  document.body.append(dayBadge);
+
+  const setDay = (day: number, lives: number, maxDays = 3) => {
+    dayLabel.textContent = `DAY ${day}`;
+    dayLabel.style.color = lives <= 1 ? '#d96b6b' : '#dfe6ff';
+    heartsRow.innerHTML = Array.from({ length: maxDays }, (_, idx) => {
+      const alive = idx < lives;
+      return `<span style="color:${alive ? '#d96b6b' : 'rgba(223,230,255,0.2)'}">♥</span>`;
+    }).join('');
+  };
+  setDay(1, 3, 3);
 
   const wrap = document.createElement('div');
   wrap.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;z-index:9;font:11px Georgia,serif';
@@ -214,6 +236,7 @@ export function createHud() {
     clock.textContent = lastClockText;
   });
   return {
+    setDay,
     prompt(text: string) { if (info.textContent !== text) info.textContent = text; },
     setClock(text: string, evil: boolean) {
       if (text !== lastClockText) {
