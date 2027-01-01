@@ -10,6 +10,7 @@ import { modelUrl, loadModel as loadSharedModel } from './models';
 import { applyBoxUvScale, createScatter, rng, tint, type InstanceTransform } from './instancing';
 
 import { SIDE_PATHS, onPath } from './path';
+import { createFootpathDetails } from './footpathDetails';
 
 export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   const P = CONFIG.park;
@@ -171,6 +172,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   addFootpathRun(0, 0, P * 2, 4, true);
   addFootpathRun(0, 0, P * 2, 4, false);
   SIDE_PATHS.forEach(s => addFootpathRun(s.x, s.z, Math.max(s.w, s.d), Math.min(s.w, s.d), s.w >= s.d));
+  createFootpathDetails(scene);
 
   // fence with spikes and two park gates
   const bars: InstanceTransform[] = [], tips: InstanceTransform[] = [];
@@ -470,15 +472,89 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   const concreteWall = pbr(0x232729, 0x50585a, 'stone', 2, 0.92, 4, { tileM: 1.6, seed: 46, weather: 0.85 });
   CONFIG.houses.forEach(({ x, z, w, d }, i) => house(x, z, w, d, i === 0 ? shedPaint : i === 1 ? concreteWall : i === 2 ? brick : wood, i));
 
-  // hide spots: keep clear of all puzzle walls (side walls in Shed, Control, Mirror, CCTV)
-  const hideSpots: HideSpot[] = [0, 2, 3, 4].map(i => {
-    const h = CONFIG.houses[i];
-    if (i === 0) return { x: h.x + h.w / 2 - 0.55, z: h.z + 1.1 };
-    if (i === 3) return { x: h.x + h.w / 2 - 0.55, z: h.z + 1.4 };
-    return { x: h.x + 2.6, z: h.z + 1.4 };
-  });
-  hideSpots.forEach(s => {
-    ibox(wood, s.x + 0.15, 1, s.z, 0.65, 2, 0.85, true);
+  // Real PBR-textured haunted wooden hiding wardrobes inside every house (flush against clear walls away from puzzles/doors).
+  const wardrobeWood = pbr(0x1e130c, 0x4f3421, 'wood', 1, 0.88, 3.6, { tileM: 1.1, seed: 317, weather: 0.78, accent: 0.55 });
+  const wardrobeDarkWood = pbr(0x140d09, 0x362418, 'wood', 1, 0.94, 4.0, { tileM: 1.0, seed: 353, weather: 0.82 });
+  const wardrobeIron = pbr(0x121417, 0x423d38, 'rust', 1, 0.58, 2.5, { tileM: 0.8, seed: 389, weather: 0.75 });
+  wardrobeIron.metalness = 0.78;
+  const wardrobeInterior = new THREE.MeshStandardMaterial({ color: 0x050404, roughness: 0.98 });
+
+  const buildHideWardrobe = (wx: number, wz: number, facingYaw: number) => {
+    const group = new THREE.Group();
+    group.position.set(wx, 0.08, wz);
+    group.rotation.y = facingYaw; // Local +Z faces outward into the room
+
+    const W = 1.02, H = 2.08, D = 0.62;
+    const part = (geo: THREE.BufferGeometry, mat: THREE.Material, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(px, py, pz);
+      m.rotation.set(rx, ry, rz);
+      m.castShadow = m.receiveShadow = true;
+      group.add(m);
+      return m;
+    };
+
+    // Main outer carcass & recessed dark interior back so slats look hollow and deep.
+    part(new THREE.BoxGeometry(W, H, 0.05), wardrobeWood, 0, H / 2, -D / 2 + 0.025); // back panel
+    part(new THREE.BoxGeometry(0.05, H, D), wardrobeWood, -W / 2 + 0.025, H / 2, 0); // left side
+    part(new THREE.BoxGeometry(0.05, H, D), wardrobeWood, W / 2 - 0.025, H / 2, 0); // right side
+    part(new THREE.BoxGeometry(W, 0.06, D), wardrobeDarkWood, 0, 0.03, 0); // floor plinth
+    part(new THREE.BoxGeometry(W, 0.06, D), wardrobeDarkWood, 0, H - 0.03, 0); // top deck
+    part(new THREE.BoxGeometry(W + 0.1, 0.08, D + 0.08), wardrobeDarkWood, 0, H + 0.03, 0.02); // crown molding
+    part(new THREE.BoxGeometry(W - 0.12, H - 0.14, 0.02), wardrobeInterior, 0, H / 2, D / 2 - 0.07); // dark interior backing
+
+    // Corner stiles
+    for (const sx of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.06, H, 0.05), wardrobeDarkWood, sx * (W / 2 - 0.03), H / 2, D / 2 - 0.02);
+    }
+
+    // Two slatted wooden wardrobe doors with brass/iron handles & hinges
+    for (const sx of [-1, 1]) {
+      const doorX = sx * 0.23;
+      const doorZ = D / 2 - 0.02;
+      // Outer door frame rails
+      part(new THREE.BoxGeometry(0.42, 0.09, 0.035), wardrobeWood, doorX, 0.14, doorZ);
+      part(new THREE.BoxGeometry(0.42, 0.09, 0.035), wardrobeWood, doorX, H - 0.14, doorZ);
+      part(new THREE.BoxGeometry(0.07, H - 0.2, 0.035), wardrobeWood, doorX - 0.175, H / 2, doorZ);
+      part(new THREE.BoxGeometry(0.07, H - 0.2, 0.035), wardrobeWood, doorX + 0.175, H / 2, doorZ);
+      // Lower solid recessed panel
+      part(new THREE.BoxGeometry(0.28, 0.72, 0.022), wardrobeDarkWood, doorX, 0.56, doorZ - 0.008);
+      // Upper louver slats so it reads unmistakably as a hiding locker/closet
+      for (let i = 0; i < 8; i += 1) {
+        part(new THREE.BoxGeometry(0.28, 0.032, 0.022), wardrobeWood, doorX, 1.06 + i * 0.105, doorZ, 0.35);
+      }
+      // Rusted iron handle & strap hinges
+      part(new THREE.BoxGeometry(0.026, 0.18, 0.05), wardrobeIron, sx * 0.08, 1.05, doorZ + 0.03);
+      for (const hy of [0.42, 1.62]) {
+        part(new THREE.BoxGeometry(0.14, 0.04, 0.02), wardrobeIron, sx * 0.4, hy, doorZ + 0.022);
+      }
+    }
+
+    scene.add(group);
+    // Solid physics collider for the wardrobe (enemy & player cannot clip through it).
+    const rotated = Math.abs(Math.sin(facingYaw)) > 0.7;
+    solid(wx, H / 2 + 0.08, wz, rotated ? D : W, H, rotated ? W : D);
+  };
+
+  // Curated hiding spots inside ALL 5 houses (clear of every puzzle wall & doorway).
+  // Player stands right in front of each wardrobe (facing into it / room) to hide safely.
+  const hideSpecs: Array<{ wx: number; wz: number; yaw: number; standX: number; standZ: number }> = [
+    // House 0 — Garden Shed (right-front wall, facing -X)
+    { wx: -29.55, wz: -24.45, yaw: -Math.PI / 2, standX: -30.35, standZ: -24.45 },
+    // House 1 — Pump House (right-front wall, facing -X)
+    { wx: 37.4, wz: -32.2, yaw: -Math.PI / 2, standX: 36.6, standZ: -32.2 },
+    // House 2 — Control Room (right-front wall, facing -X)
+    { wx: 34.9, wz: 31.8, yaw: -Math.PI / 2, standX: 34.1, standZ: 31.8 },
+    // House 3 — Mirror House (right-front wall, facing -X + second spot on left wall, facing +X)
+    { wx: -31.55, wz: 34.4, yaw: -Math.PI / 2, standX: -32.35, standZ: 34.4 },
+    { wx: -40.45, wz: 30.8, yaw: Math.PI / 2, standX: -39.65, standZ: 30.8 },
+    // House 4 — CCTV Room (right-front wall, facing -X)
+    { wx: -10.55, wz: -46.2, yaw: -Math.PI / 2, standX: -11.35, standZ: -46.2 },
+  ];
+
+  const hideSpots: HideSpot[] = hideSpecs.map(s => {
+    buildHideWardrobe(s.wx, s.wz, s.yaw);
+    return { x: s.standX, z: s.standZ };
   });
 
   // trees
@@ -860,7 +936,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
         }
         if (!d.cctv || cctvAccess) text = d.open ? 'Press E to close the door' : 'Press E to open the door';
       }
-      if (!d.open && (!d.cctv || cctvAccess) && enemyPositions.some(ep => Math.hypot(d.x - ep.x, d.z - ep.z) < 2.2)) {
+      if (!d.open && (!d.cctv || cctvAccess) && enemyPositions.some(ep => Math.hypot(d.x - ep.x, d.z - ep.z) < 2.6)) {
         d.open = true;
         onDoorCreak?.();
         for (const leaf of d.leaves) {
@@ -944,7 +1020,7 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
   addGroundDecor();
   for (const batch of boxBatches.values()) scatter(batch.geometry, batch.material, batch.items);
 
-  return { hideSpots, treePositions, update };
+  return { hideSpots, treePositions, isCctvUnlocked: () => cctvAccess, update };
 
   function addGroundDecor(): void {
     const random = rng(0x71a551);
