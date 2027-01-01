@@ -11,6 +11,7 @@ export class Player {
   state: PlayerState = { position: { x: 0, y: 0, z: 0 }, crouching: false, running: false, hidden: false };
   private body; private collider; private ctrl;
   private yaw = 0; private pitch = 0; private eye = CONFIG.eyeStand; private bob = 0;
+  private hideBaseYaw: number | null = null;
   private stepDistance = CONFIG.stepLen.walk * 0.5; private stepStride = CONFIG.stepLen.walk;
   private flashlight: THREE.SpotLight;
   private beam: THREE.Mesh;
@@ -129,7 +130,32 @@ export class Player {
     this.state.position = { x: position.x, y: 0.87, z: position.z };
   }
 
+  enterWardrobe(insideX: number, insideZ: number, facingYaw: number): void {
+    // Shift camera slightly toward the front doors so the player peeks right through the slats.
+    const outX = Math.sin(facingYaw);
+    const outZ = Math.cos(facingYaw);
+    this.teleport({ x: insideX + outX * 0.16, z: insideZ + outZ * 0.16 });
+    // Three.js camera looks down -Z, while wardrobe front (+Z) rotates by facingYaw.
+    // Adding PI points the camera straight OUT through the louver slats instead of at the back wall.
+    const outwardYaw = facingYaw + Math.PI;
+    this.hideBaseYaw = outwardYaw;
+    this.yaw = outwardYaw;
+    this.pitch = -0.02;
+    this.eye = 1.52; // Centered behind the upper louver slats
+    this.state.hidden = true;
+    this.state.crouching = false;
+    this.state.running = false;
+    this.bob = Math.PI * 1.5;
+  }
+
+  exitWardrobe(outsideX: number, outsideZ: number): void {
+    this.hideBaseYaw = null;
+    this.teleport({ x: outsideX, z: outsideZ });
+    this.state.hidden = false;
+  }
+
   resetForNextDay(position: { x: number; z: number } = CONFIG.spawn): void {
+    this.hideBaseYaw = null;
     this.teleport(position);
     this.yaw = 0;
     this.pitch = 0;
@@ -228,7 +254,9 @@ export class Player {
     const torchActive = this.heldItem === 'torch' && this.torchOn && this.blackoutRemaining <= 0;
     this.flashlight.visible = torchActive;
     this.beam.visible = false;
-    this.flashlight.intensity = torchActive ? (72 - this.encounterDanger * 8) * this.flickerStrength : 0;
+    // Keep enough torchlight bleeding out through the slats so the room stays clearly visible.
+    const hideDim = s.hidden ? 0.55 : 1.0;
+    this.flashlight.intensity = torchActive ? (72 - this.encounterDanger * 8) * this.flickerStrength * hideDim : 0;
     this.flashlight.color.setRGB(
       0.95 - this.encounterDanger * 0.14,
       0.92 - this.encounterDanger * 0.1,
@@ -239,6 +267,24 @@ export class Player {
     this.yaw -= i.lookX * 0.0022;
     this.pitch = THREE.MathUtils.clamp(this.pitch - i.lookY * 0.0022, -1.4, 1.4);
     i.lookX = i.lookY = 0;
+
+    if (s.hidden && this.hideBaseYaw !== null) {
+      let diff = this.yaw - this.hideBaseYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      diff = THREE.MathUtils.clamp(diff, -0.75, 0.75);
+      this.yaw = this.hideBaseYaw + diff;
+      this.pitch = THREE.MathUtils.clamp(this.pitch, -0.42, 0.42);
+      this.eye = THREE.MathUtils.damp(this.eye, 1.52, 12, dt);
+      const hp = this.body.translation();
+      s.position = { x: hp.x, y: hp.y, z: hp.z };
+      s.running = false;
+      this.camera.position.set(hp.x, this.eye, hp.z);
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      this.heldModel.visible = false;
+      return;
+    }
+    this.heldModel.visible = this.heldItem !== 'torch' ? true : this.heldModels.get('torch') === this.heldModel;
 
     const dir = new THREE.Vector3(i.moveX, 0, i.moveZ);
     if (dir.length() > 1) dir.normalize();

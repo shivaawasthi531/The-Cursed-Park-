@@ -6,8 +6,6 @@ import backgroundMusicUrl from '../../backgroundmusic.mp3';
 import intenseMusicUrl from '../../intense.mp3';
 import payalAudioUrl from '../../payal.mp3';
 import jumpscareAudioUrl from '../../jumpscare.mp3';
-import walkAudioUrl from '../../walk.mp3.mp3';
-import runAudioUrl from '../../run.mp3';
 
 export const AUDIO_CONFIG = {
   carouselMaxRange: 16.0,
@@ -97,8 +95,61 @@ export function createAudio(): GameAudio {
   const intenseMusic = new Howl({ src: [intenseMusicUrl], loop: true, volume: 0 });
   const payalLoop = new Howl({ src: [payalAudioUrl], loop: true, volume: 0 });
   const jumpscare = new Howl({ src: [jumpscareAudioUrl], volume: 0.85 });
-  const walkLoop = new Howl({ src: [walkAudioUrl], loop: true, volume: 0.32 });
-  const runLoop = new Howl({ src: [runAudioUrl], loop: true, volume: 0.42 });
+
+  // Reusable noise buffer for crisp, randomized, breathing-free dirt/gravel footsteps.
+  let stepNoiseBuffer: AudioBuffer | null = null;
+  function playFootstep(mode: 'crouch' | 'walk' | 'run'): void {
+    if (!started) return;
+    const ctx = Howler.ctx;
+    if (!ctx) return;
+    if (!stepNoiseBuffer) {
+      const len = Math.floor(ctx.sampleRate * 0.14);
+      stepNoiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = stepNoiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+    }
+
+    const now = ctx.currentTime;
+    const jitter = 0.88 + Math.random() * 0.24;
+
+    // 1. Filtered gravel/dirt brush (short crisp envelope, no breathing loop)
+    const src = ctx.createBufferSource();
+    src.buffer = stepNoiseBuffer;
+    src.playbackRate.value = jitter;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = (mode === 'run' ? 680 : mode === 'walk' ? 540 : 380) * jitter;
+    filter.Q.value = mode === 'run' ? 1.1 : 1.4;
+    const nGain = ctx.createGain();
+    const vol = mode === 'run' ? 0.24 : mode === 'walk' ? 0.14 : 0.05;
+    const dur = mode === 'run' ? 0.11 : 0.095;
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(vol, now + 0.008);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(Howler.masterGain ?? ctx.destination);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+
+    // 2. Subtle soft heel thud for grounded weight
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const baseFreq = (mode === 'run' ? 115 : 88) * jitter;
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.075);
+    const tGain = ctx.createGain();
+    const thudVol = mode === 'run' ? 0.18 : mode === 'walk' ? 0.09 : 0.03;
+    tGain.gain.setValueAtTime(0.0001, now);
+    tGain.gain.linearRampToValueAtTime(thudVol, now + 0.006);
+    tGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+    osc.connect(tGain);
+    tGain.connect(Howler.masterGain ?? ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
 
   // Web Audio boost node so payal.mp3 can cut clearly louder than other sounds (above Howler's 1.0 cap).
   let payalBoostGain: GainNode | null = null;
@@ -138,8 +189,6 @@ export function createAudio(): GameAudio {
     intenseMusic.play();
     payalLoop.volume(0);
     payalLoop.play();
-    if (movementMode === 'walk') walkLoop.play();
-    if (movementMode === 'run') runLoop.play();
   }
 
   function setEntityAudio(distance: number, seesPlayer: boolean, dt = 1 / 60): void {
@@ -185,14 +234,13 @@ export function createAudio(): GameAudio {
   }
 
   function setMovement(mode: 'idle' | 'crouch' | 'walk' | 'run'): void {
-    if (mode === movementMode) return;
     movementMode = mode;
-    walkLoop.stop();
-    runLoop.stop();
-    if (!started) return;
-    if (mode === 'walk') walkLoop.play();
-    if (mode === 'run') runLoop.play();
   }
+
+  on('playerStep', ({ mode }) => {
+    if (movementMode === 'idle') return;
+    playFootstep(mode);
+  });
 
   if (typeof window !== 'undefined') {
     const unlock = () => ensureStarted();

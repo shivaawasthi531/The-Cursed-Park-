@@ -98,6 +98,8 @@ export class EnemyBrain {
 
   private investigateWait = 0;
   private patrolInspectWait = 0;
+  private patrolInspectTotal = 0;
+  private patrolInspectBaseYaw = 0;
   private loseSightTimer = 0;
   private searchTimer = 0;
   private searchDuration: number = ENEMY_BRAIN_CONFIG.searchDurationSeconds;
@@ -302,9 +304,12 @@ export class EnemyBrain {
         return;
       }
     }
-    // Brief room-check pause when inspecting inside a house before leaving back onto the path.
+    // Room-check pause inside a house: sweep left & right scanning corners/wardrobe before leaving.
     if (this.patrolInspectWait > 0) {
       this.patrolInspectWait = Math.max(0, this.patrolInspectWait - dt);
+      const elapsed = Math.max(0, this.patrolInspectTotal - this.patrolInspectWait);
+      const sweep = Math.sin(elapsed * 1.65) * 1.15;
+      this.movement.setYaw(this.patrolInspectBaseYaw + sweep);
       this.currentSpeed = 0;
       return;
     }
@@ -312,7 +317,9 @@ export class EnemyBrain {
     const step = this.movement.update(dt, this.currentSpeed);
     if (step.reachedEnd) {
       if (step.inspectSeconds > 0 && !step.stuck) {
+        this.patrolInspectTotal = step.inspectSeconds;
         this.patrolInspectWait = step.inspectSeconds;
+        this.patrolInspectBaseYaw = this.movement.getYaw();
         this.currentSpeed = 0;
         return;
       }
@@ -335,6 +342,8 @@ export class EnemyBrain {
     this.currentSpeed = this.speedFor('investigate');
     if (this.movement.update(dt, this.currentSpeed).reachedEnd) {
       this.investigateWait += dt;
+      // Scan left & right while investigating a room or noise source.
+      this.movement.setYaw(this.movement.getYaw() + Math.sin(this.investigateWait * 2.2) * dt * 1.6);
       if (this.investigateWait >= ENEMY_BRAIN_CONFIG.investigatePauseSeconds) {
         this.beginSearch(this.lastKnownPosition ?? this.movement.getPosition(), 'noise empty', ENEMY_BRAIN_CONFIG.searchDurationSeconds);
       }
