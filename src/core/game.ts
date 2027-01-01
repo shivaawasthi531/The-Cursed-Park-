@@ -17,6 +17,9 @@ import { createParkMap } from '../ui/parkMap';
 import { createGates } from '../world/gates';
 import { createSky } from '../world/sky';
 import { createHud } from '../ui/hud';
+import { createHomeScreen } from '../ui/home';
+import { createDayTransition } from '../ui/dayTransition';
+import { createDaySystem, MAX_DAYS } from './daySystem';
 import { createMenu } from '../ui/menu';
 import { createDiary } from '../ui/diary';
 import { createSubtitles } from '../ui/subtitles';
@@ -96,13 +99,18 @@ export async function startGame() {
     player?.setEncounterDanger(danger);
   });
   const start = document.getElementById('start')!;
-  const input = new Input(renderer.domElement, start);
+  const home = createHomeScreen(start);
+  const daySystem = createDaySystem();
+  const dayTransition = createDayTransition();
+  const input = new Input(renderer.domElement, home.playButton);
   const hud = createHud();
+  hud.setDay(daySystem.getDay(), daySystem.getLives(), MAX_DAYS);
   let player: Player | undefined;
   let inv!: ReturnType<typeof createInventory>;
   inv = createInventory((items, selected) => {
     hud.items(items, selected, item => inv.select(item));
     player?.setHeldItem(selected);
+    daySystem.recordInventory(items, selected);
   });
   player = new Player(physics, camera, input);
   player.setHeldItem(inv.selected());
@@ -124,23 +132,126 @@ export async function startGame() {
   const gates = createGates(scene, physics, inv, () => {
     const secret = data.pages.length === 4;
     if (secret) { data.hardMode = true; save(); }
-    menu.end(secret ? 'The curse is broken' : 'You escaped… but someone is crying');
+    const escapedDay = daySystem.getDay();
+    daySystem.endRun();
+    menu.end(
+      secret ? 'The curse is broken' : 'You escaped… but someone is crying',
+      `Escaped on Day ${escapedDay} of ${MAX_DAYS}. Temporary run progress has been cleared.`,
+      () => daySystem.endRun(),
+    );
   }, () => audio.playWoodCrack());
   const scare = createJumpscare(scene, camera, renderer.domElement, audio.playJumpscare);
   const nightClock = createClock();
-  const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics);
+  const realEnemy = TEST_ENEMY ? null : createEnemy(scene, physics, {
+    canEnterHouse: houseIndex => houseIndex !== 4 || map.isCctvUnlocked(),
+  });
   const enemy = TEST_ENEMY ? createTestEnemy(scene) : realEnemy;
   let enemiesDisabled = false;
+  let handlingCaught = false;
+  let gameStarted = false;
+
+  on('puzzleSolved', ({ reward }) => daySystem.recordReward(reward));
+  on('clueFound', ({ id, text }) => daySystem.recordClue(id, text));
   on('cctvAlert', ({ active, position }) => {
     if (!active) return;
     realEnemy?.brain.alertTo(position, 'CCTV camera spotted player');
   });
-  on('playerCaught', () => menu.end('Caught'));
-  on('timeUp', () => menu.end('The gates have vanished'));
 
-  start.addEventListener('click', () => crazy.start());
+  const endWithGameOver = (title: string, subtitle: string) => {
+    daySystem.endRun();
+    menu.end(title, subtitle, () => daySystem.endRun());
+  };
+
+  on('playerCaught', () => {
+    if (handlingCaught || menu.state.over || !gameStarted) return;
+    handlingCaught = true;
+    const caughtHour = nightClock.getHourFloat();
+    const caughtTimeText = nightClock.getFormattedTime();
+    daySystem.recordPages(data.pages);
+    const outcome = daySystem.handleCaught(caughtHour, nightClock.isTimeUp());
+
+    if (outcome.action === 'gameOver') {
+      window.setTimeout(() => {
+        handlingCaught = false;
+        if (outcome.reason === 'after4am') {
+          endWithGameOver(
+            'Caught Past 4 A.M.',
+            `Caught at ${caughtTimeText}. After 4:00 A.M. all ends — no Day ${Math.min(MAX_DAYS, daySystem.getDay() + 1)} awaits. Temporary progress cleared.`,
+          );
+        } else {
+          endWithGameOver(
+            'No Lives Left',
+            `You fell on Day ${MAX_DAYS}. All 3 lives are gone and temporary progress has been cleared.`,
+          );
+        }
+      }, 920);
+      return;
+    }
+
+    // Caught between 12:00 a.m. and 4:00 a.m. — advance to Day 2 / Day 3 with progress saved temporarily.
+    window.setTimeout(() => {
+      void dayTransition.showDay(
+        outcome.nextDay,
+        outcome.livesRemaining,
+        () => {
+          player?.resetForNextDay(CONFIG.spawn);
+          nightClock.reset();
+          hud.setClock(nightClock.getFormattedTime(), false);
+          hud.setDay(outcome.nextDay, outcome.livesRemaining, MAX_DAYS);
+          lastEnemyDanger = 0;
+          grade.setDanger(0);
+          lighting.setHour(0);
+          realEnemy?.brain.setEvilHour(false);
+          realEnemy?.brain.reset();
+          input.lookX = input.lookY = 0;
+        },
+        () => {
+          handlingCaught = false;
+          subtitles.say(
+            outcome.nextDay === MAX_DAYS
+              ? `DAY ${outcome.nextDay} — Final night. Your progress is still here.`
+              : `DAY ${outcome.nextDay} — You woke up at 12:00 a.m. Progress preserved.`,
+            3.8,
+            outcome.nextDay === MAX_DAYS ? '#ff6464' : '#f4d278',
+          );
+          input.requestMouseLockWithRetry();
+        },
+      );
+    }, 920);
+  });
+
+  on('timeUp', () => {
+    if (menu.state.over || !gameStarted) return;
+    endWithGameOver(
+      'The Gates Have Vanished',
+      '4:00 A.M. has arrived. No further days remain — all temporary progress has been cleared.',
+    );
+  });
+
+  home.playButton.addEventListener('click', () => {
+    if (gameStarted || dayTransition.isActive()) return;
+    crazy.start();
+    daySystem.startFreshRun();
+    hud.setDay(1, MAX_DAYS, MAX_DAYS);
+    hud.setClock('12:00 a.m.', false);
+    void dayTransition.showStartSequence(
+      1,
+      MAX_DAYS,
+      () => {
+        // Hide the home screen only once solid black fully covers the viewport.
+        home.hideImmediate();
+      },
+      () => {
+        // Start live gameplay while still behind solid black so the stuck screen never appears.
+        gameStarted = true;
+        subtitles.playIntro();
+        input.requestMouseLockWithRetry();
+      },
+    );
+  }, { once: true });
+
   addEventListener('keydown', e => {
-    if (start.style.display !== 'none' || menu.state.over) return;
+    if (!gameStarted || start.style.display !== 'none' || menu.state.over || dayTransition.isBlocking() || handlingCaught) return;
     if (import.meta.env.DEV && e.code === 'F3') { debug.hidden = !debug.hidden; e.preventDefault(); }
     if (e.code === 'KeyJ' && !menu.state.paused) {
       diary.toggle();
@@ -233,6 +344,7 @@ export async function startGame() {
     window.addEventListener('unhandledrejection', event => { lastException = String(event.reason?.stack ?? event.reason); });
   }
   camera.position.set(CONFIG.spawn.x, 1.65, CONFIG.spawn.z);
+  parkMap.update(player.state.position, rides.controller.getLastEnemyReveal(), realEnemy?.movement.getPosition(), 0);
   renderer.setAnimationLoop(() => {
     try {
     renderer.info.reset();
@@ -240,12 +352,15 @@ export async function startGame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     const use = input.takeUse();
     if (use) player?.useHeldItem();
-    if (input.takeDrop() && start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
+    if (input.takeDrop() && gameStarted && !dayTransition.isBlocking() && !handlingCaught && start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
       const dropped = inv.drop();
       if (dropped) spawnDroppedItem(dropped);
     }
     currentStuck = false;
-    if (start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
+    if (dayTransition.isBlocking() || handlingCaught) {
+      input.lookX = input.lookY = 0;
+    }
+    if (gameStarted && !dayTransition.isBlocking() && !handlingCaught && start.style.display === 'none' && !menu.state.paused && !menu.state.over && !diary.open) {
       safe('clock', () => nightClock.update(dt), undefined);
       const evil = nightClock.isEvilHour();
       hud.setClock(nightClock.getFormattedTime(), evil);
@@ -325,11 +440,23 @@ export async function startGame() {
           : player.state.running ? 'run'
           : 'walk',
       ), undefined);
+      safe('audio entity', () => {
+        if (!realEnemy || enemiesDisabled) {
+          audio.setEntityAudio(Infinity, false, dt);
+          return;
+        }
+        const ep = realEnemy.movement.getPosition();
+        const dist = Math.hypot(ep.x - p.x, ep.z - p.z);
+        const sense = realEnemy.brain.getLastSense();
+        const seesPlayer = Boolean((sense?.canSeePlayer && !sense.playerHidden) || realEnemy.brain.getState() === 'chase');
+        audio.setEntityAudio(dist, seesPlayer, dt);
+      }, undefined);
       safe('park map', () => parkMap.update(p, rides.controller.getLastEnemyReveal(), realEnemy?.movement.getPosition(), camera.rotation.y), undefined);
       safe('CCTV render', () => cctv.update(dt, p), undefined);
       safe('gate physics', () => gates.update(dt), undefined);
     } else {
       safe('audio idle', () => audio.setMovement('idle'), undefined);
+      safe('audio entity idle', () => audio.setEntityAudio(Infinity, false, dt), undefined);
     }
     for (const entry of droppedItems) {
       const pos = entry.body.translation();
