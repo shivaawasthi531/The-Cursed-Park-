@@ -129,6 +129,26 @@ export class Player {
     this.state.position = { x: position.x, y: 0.87, z: position.z };
   }
 
+  resetForNextDay(position: { x: number; z: number } = CONFIG.spawn): void {
+    this.teleport(position);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.eye = CONFIG.eyeStand;
+    this.bob = 0;
+    this.state.hidden = false;
+    this.state.crouching = false;
+    this.state.running = false;
+    this.stamina = 1;
+    this.staminaRest = 0;
+    this.exhausted = false;
+    this.encounterDanger = 0;
+    this.blackoutRemaining = 0;
+    this.flickerStrength = 1;
+    this.flickerRemaining = 0;
+    this.camera.position.set(position.x, CONFIG.eyeStand, position.z);
+    this.camera.rotation.set(0, 0, 0);
+  }
+
   setHeldItem(item: HeldItem): void {
     this.heldItem = item;
     let viewmodel = this.heldModels.get(item);
