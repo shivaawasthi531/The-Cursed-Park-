@@ -97,6 +97,7 @@ export class EnemyBrain {
   private lastSense: SenseSnapshot | null = null;
 
   private investigateWait = 0;
+  private patrolInspectWait = 0;
   private loseSightTimer = 0;
   private searchTimer = 0;
   private searchDuration: number = ENEMY_BRAIN_CONFIG.searchDurationSeconds;
@@ -181,6 +182,7 @@ export class EnemyBrain {
   reset(startPos?: Vec3, yaw = 0): void {
     this.caught = false;
     this.investigateWait = 0;
+    this.patrolInspectWait = 0;
     this.loseSightTimer = 0;
     this.searchTimer = 0;
     this.repathTimer = 0;
@@ -293,14 +295,27 @@ export class EnemyBrain {
     if (sense.heardNoise) {
       const noise = this.senses.consumeNoise();
       if (noise) {
+        this.patrolInspectWait = 0;
         this.lastKnownPosition = { ...noise.position };
         this.investigateWait = 0;
         this.transitionTo('investigate', `heard noise (${noise.perceivedLoudness.toFixed(2)})`, noise.position);
         return;
       }
     }
+    // Brief room-check pause when inspecting inside a house before leaving back onto the path.
+    if (this.patrolInspectWait > 0) {
+      this.patrolInspectWait = Math.max(0, this.patrolInspectWait - dt);
+      this.currentSpeed = 0;
+      return;
+    }
     this.currentSpeed = this.speedFor('patrol');
-    if (this.movement.update(dt, this.currentSpeed).reachedEnd) {
+    const step = this.movement.update(dt, this.currentSpeed);
+    if (step.reachedEnd) {
+      if (step.inspectSeconds > 0 && !step.stuck) {
+        this.patrolInspectWait = step.inspectSeconds;
+        this.currentSpeed = 0;
+        return;
+      }
       const wp = this.movement.getNextPatrolPoint();
       this.targetPosition = wp;
       this.movement.setDestination(wp, this.isEvilHour);
@@ -420,6 +435,7 @@ export interface CreateEnemyOptions {
   role?: 'entity' | 'guard';
   startPosition?: Vec3;
   patrolPoints?: Vec3[];
+  canEnterHouse?: (houseIndex: number) => boolean;
   speedMultiplier?: number;
   sightRange?: number;
   visionConeDegrees?: number;
@@ -630,7 +646,12 @@ export function createEnemy(scene: THREE.Scene, physics?: RAPIER.World, options:
     visionConeDegrees: options.visionConeDegrees,
     hearingRangeMultiplier: options.hearingRangeMultiplier,
   });
-  const movement = new EnemyMovement({ physics, startPosition: options.startPosition ?? { x: 0, y: 0, z: -30 }, patrolPoints: options.patrolPoints });
+  const movement = new EnemyMovement({
+    physics,
+    startPosition: options.startPosition ?? { x: 0, y: 0, z: -30 },
+    patrolPoints: options.patrolPoints,
+    canEnterHouse: options.canEnterHouse,
+  });
   const brain = new EnemyBrain({
     senses,
     movement,
