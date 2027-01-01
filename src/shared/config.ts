@@ -4,7 +4,9 @@ export const CONFIG = {
   park: 70,   // half size in metres
   instanceCell: 20,
   instanceMaxPerCell: 350,
-  fog: 0.022,
+  fog: 0.048,
+  /** Minimal POV render distance (meters) so the whole park never renders at once. */
+  renderDistance: 40,
   spawn: { x: 0, z: 9 },
   houses: [
     { x: -32, z: -26, w: 6, d: 5 },
