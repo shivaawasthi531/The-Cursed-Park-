@@ -978,18 +978,24 @@ export function createMap(scene: THREE.Scene, physics: RAPIER.World) {
         }
         if (!d.cctv || cctvAccess) text = d.open ? 'Press E to close the door' : 'Press E to open the door';
       }
-      if (!d.open && (!d.cctv || cctvAccess) && enemyPositions.some(ep => Math.hypot(d.x - ep.x, d.z - ep.z) < 2.6)) {
+      if (!d.open && (!d.cctv || cctvAccess) && enemyPositions.some(ep => Math.hypot(d.x - ep.x, d.z - ep.z) < 3.6)) {
         d.open = true;
         onDoorCreak?.();
         for (const leaf of d.leaves) {
           leaf.body.wakeUp();
-          leaf.joint.configureMotorPosition(-leaf.side * 1.55, 38, 8.5);
+          leaf.joint.configureMotorPosition(-leaf.side * 1.62, 52, 8.5);
         }
       }
       d.leaves.forEach(leaf => {
         const rotation = leaf.body.rotation();
         leaf.group.rotation.y = Math.atan2(2 * (rotation.w * rotation.y + rotation.x * rotation.z), 1 - 2 * (rotation.y * rotation.y + rotation.z * rotation.z));
       });
+    }
+    for (const w of wardrobeDoors) {
+      const target = w.open ? 1.55 : 0;
+      w.angle = THREE.MathUtils.damp(w.angle, target, 8.5, dt);
+      w.left.rotation.y = -w.angle;
+      w.right.rotation.y = w.angle;
     }
     for (const prop of dynamicProps) {
       if (prop.cooldown > 0) prop.cooldown = Math.max(0, prop.cooldown - dt);
