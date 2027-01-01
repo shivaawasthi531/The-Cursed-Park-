@@ -15,21 +15,33 @@ export interface PathNode {
   viaTunnelId?: string;
 }
 
+export interface PatrolPoint {
+  x: number;
+  y: number;
+  z: number;
+  /** Optional house index (0..4) if this waypoint inspects a house interior. */
+  houseIndex?: number;
+  /** Optional inspect pause (seconds) when reaching this point. */
+  inspectSeconds?: number;
+}
+
 export interface EnemyMovementOptions {
-  /** Optional Rapier physics world to bake real park obstacles (trees/houses/fences). */
+  /** Optional Rapier physics world to bake real park obstacles & run real capsule physics. */
   physics?: RAPIER.World;
   /** Optional manual obstacle boxes (for headless tests without Rapier). */
   obstacles?: ObstacleBox[];
   /** Half-size of square park bounds (default: CONFIG.park = 70). */
   halfSize?: number;
-  /** Grid cell resolution in meters (default: 2.0 -> 70x70 = 4,900 cells). */
+  /** Grid cell resolution in meters (default: 1.0 -> aligns cleanly with 1.4m house doorways). */
   cellSize?: number;
-  /** Agent radius inflation around obstacles. */
+  /** Agent radius inflation around obstacles during navgrid baking. */
   agentRadius?: number;
   /** Patrol waypoints cycled in patrol state. */
-  patrolPoints?: Vec3[];
+  patrolPoints?: PatrolPoint[];
   /** Tunnel shortcuts enabled ONLY during evil hour (3:00 a.m.+). */
   tunnels?: TunnelLink[];
+  /** Optional callback returning false if a house door is currently locked (e.g. CCTV room). */
+  canEnterHouse?: (houseIndex: number) => boolean;
   startPosition?: Vec3;
   startYaw?: number;
 }
@@ -40,6 +52,10 @@ export interface MoveStepResult {
   reachedEnd: boolean;
   enteredTunnelId: string | null;
   exitedTunnelId: string | null;
+  /** True when the agent reached a patrol point that asks to pause & check the room. */
+  inspectSeconds: number;
+  /** True when the agent is physically stuck and couldn't make progress this step. */
+  stuck: boolean;
 }
 
 interface PortalEdge {
@@ -50,18 +66,65 @@ interface PortalEdge {
 }
 
 /**
- * Default park patrol loop around the central crossroad, houses, and tunnel mouth.
+ * Full park patrol cycle covering:
+ * - Main North-South & East-West cobblestone paths
+ * - All 5 side paths leading to the houses
+ * - Inside every house (doorway approach -> interior inspection -> exit back to path)
+ * - Outer park ride lanes (Carousel, Ferris wheel, Swings, woods rim)
  */
-export const DEFAULT_PARK_PATROL: Vec3[] = [
-  { x: 0, y: 0, z: -30 },
-  { x: 24, y: 0, z: -22 },
-  { x: 28, y: 0, z: 0 },
-  { x: 22, y: 0, z: 24 },
-  { x: 0, y: 0, z: 30 },
-  { x: -24, y: 0, z: 22 },
-  { x: -28, y: 0, z: 0 },
-  { x: -22, y: 0, z: -22 },
-];
+export function buildDefaultParkPatrol(): PatrolPoint[] {
+  const h = CONFIG.houses;
+  const houseCheck = (idx: number): PatrolPoint[] => {
+    const house = h[idx];
+    const front = house.z + house.d / 2;
+    return [
+      { x: house.x, y: 0, z: front + 3.0 }, // Side path junction outside
+      { x: house.x, y: 0, z: front + 1.5, houseIndex: idx }, // At doorway (opens gate!)
+      { x: house.x, y: 0, z: house.z + 0.4, houseIndex: idx, inspectSeconds: 3.2 }, // Inside room checking
+      { x: house.x, y: 0, z: front + 2.2, houseIndex: idx }, // Exit back onto side path
+    ];
+  };
+
+  return [
+    // Center north main path
+    { x: 0, y: 0, z: -20 },
+    { x: 0, y: 0, z: -38 },
+    // CCTV Room side path & interior check (skipped cleanly if locked)
+    { x: -7, y: 0, z: -42 },
+    ...houseCheck(4),
+    // Back along north path to Pump House
+    { x: 14, y: 0, z: -32 },
+    { x: 24, y: 0, z: -28 },
+    ...houseCheck(1),
+    // East lane past Ferris wheel
+    { x: 28, y: 0, z: -12 },
+    { x: 30, y: 0, z: 0 }, // East main path
+    { x: 16, y: 0, z: 0 },
+    { x: 14, y: 0, z: 16 }, // Swings area
+    // South-east lane to Control Room
+    { x: 22, y: 0, z: 36 },
+    ...houseCheck(2),
+    // South main path
+    { x: 0, y: 0, z: 36 },
+    { x: 0, y: 0, z: 54 },
+    { x: 0, y: 0, z: 39 },
+    // West-south lane to Mirror House
+    { x: -18, y: 0, z: 39 },
+    ...houseCheck(3),
+    // West main path & Carousel
+    { x: -32, y: 0, z: 0 },
+    { x: -16, y: 0, z: 0 },
+    { x: -16, y: 0, z: -12 },
+    // North-west lane to Garden Shed
+    { x: -24, y: 0, z: -20.5 },
+    ...houseCheck(0),
+    // Return through center crossroad to restart cycle smoothly
+    { x: 0, y: 0, z: -20.5 },
+    { x: 0, y: 0, z: 0 },
+  ];
+}
+
+export const DEFAULT_PARK_PATROL: Vec3[] = buildDefaultParkPatrol();
 
 /**
  * Evil-hour underground tunnel shortcuts anchored to the real tunnel landmark
@@ -95,12 +158,20 @@ function normalizeAngle(rad: number): number {
   return a;
 }
 
+const ENEMY_CAPSULE_RADIUS = 0.32;
+const ENEMY_CAPSULE_HALF_HEIGHT = 0.54;
+const ENEMY_BODY_Y = 0.88; // bottom = 0.88 - 0.54 - 0.32 = 0.02m clearance above flat floor
+
 /**
- * Navmesh-grid A* pathfinding and smooth steering for the enemy.
+ * Navmesh-grid A* pathfinding + REAL Rapier KinematicCharacterController physics:
  *
- * - Bakes directly from Rapier physics colliders when provided (avoids all 280 trees,
- *   4 houses, fences, lamp posts, benches, and tunnel walls in the real park).
- * - Unlocks bidirectional `TunnelLink` shortcut edges only during evil hour (3:00 a.m.+).
+ * - Uses an integer-aligned 1.0m grid so every 1.4m house doorway and main path
+ *   is centered cleanly on walkable cells, while narrow 0.3m poles & 0.5m tree
+ *   trunks are accurately marked blocked.
+ * - Moves with a real Rapier capsule collider (`setSlideEnabled(true)`) so the
+ *   entity physically slides around trees, poles, benches, props, and walls —
+ *   never passes through walls or closed gates, and never gets stuck.
+ * - Cycles every main path, side path, and house interior (skipping locked doors).
  */
 export class EnemyMovement {
   readonly minX: number;
@@ -115,8 +186,13 @@ export class EnemyMovement {
   private readonly walkable: Uint8Array;
   private readonly tunnels: TunnelLink[];
   private readonly tunnelPortals = new Map<number, PortalEdge[]>();
-  private readonly patrolPoints: Vec3[];
+  private readonly patrolPoints: PatrolPoint[];
   private readonly physics?: RAPIER.World;
+  private readonly canEnterHouse: (houseIndex: number) => boolean;
+
+  private body: RAPIER.RigidBody | null = null;
+  private collider: RAPIER.Collider | null = null;
+  private controller: RAPIER.KinematicCharacterController | null = null;
 
   private tunnelsEnabled = false;
   private patrolIndex = 0;
@@ -126,22 +202,29 @@ export class EnemyMovement {
   private currentPath: PathNode[] = [];
   private pathCursor = 0;
   private lastPathUsedTunnel = false;
+  private activeTargetInspectSeconds = 0;
 
   private tunnelTraversalTimer = 0;
   private tunnelExitTarget: Vec3 | null = null;
   private activeTunnelId: string | null = null;
 
+  private stuckTimer = 0;
+  private doorWaitTimer = 0;
+
   constructor(options: EnemyMovementOptions = {}) {
     const half = options.halfSize ?? CONFIG.park;
-    this.minX = -half;
-    this.maxX = half;
-    this.minZ = -half;
-    this.maxZ = half;
-    this.cellSize = options.cellSize ?? 2.0;
-    this.agentRadius = options.agentRadius ?? 0.65;
-    this.patrolPoints = options.patrolPoints?.length ? options.patrolPoints : DEFAULT_PARK_PATROL;
+    this.cellSize = options.cellSize ?? 1.0;
+    // Half-cell shift keeps integer world coordinates (0, -32, 34, 32, -36, -14) dead center in cells.
+    const shift = this.cellSize * 0.5;
+    this.minX = -half - shift;
+    this.maxX = half + shift;
+    this.minZ = -half - shift;
+    this.maxZ = half + shift;
+    this.agentRadius = options.agentRadius ?? 0.36;
+    this.patrolPoints = options.patrolPoints?.length ? options.patrolPoints : buildDefaultParkPatrol();
     this.tunnels = options.tunnels ?? DEFAULT_PARK_TUNNELS;
     this.physics = options.physics;
+    this.canEnterHouse = options.canEnterHouse ?? (() => true);
 
     this.cols = Math.max(1, Math.ceil((this.maxX - this.minX) / this.cellSize));
     this.rows = Math.max(1, Math.ceil((this.maxZ - this.minZ) / this.cellSize));
@@ -159,26 +242,57 @@ export class EnemyMovement {
     const start = options.startPosition ?? this.patrolPoints[0];
     this.position = { x: start.x, y: start.y, z: start.z };
     this.yaw = options.startYaw ?? 0;
+
+    if (this.physics) {
+      this.initPhysicsController(this.physics);
+    }
+  }
+
+  private initPhysicsController(physics: RAPIER.World): void {
+    // Ensure spawn sits on a walkable cell before creating the physics capsule.
+    const safeCell = this.findNearestWalkableCell(this.worldToCell(this.position));
+    if (safeCell) {
+      const safe = this.cellToWorld(safeCell.cx, safeCell.cz);
+      this.position.x = safe.x;
+      this.position.z = safe.z;
+    }
+
+    this.body = physics.createRigidBody(
+      RAPIER.RigidBodyDesc.kinematicPositionBased()
+        .setTranslation(this.position.x, ENEMY_BODY_Y, this.position.z),
+    );
+    // Member of group 0x0008; collides with walls (0x0004), doors (0x0002), trees/poles/props (default 0x0001).
+    this.collider = physics.createCollider(
+      RAPIER.ColliderDesc.capsule(ENEMY_CAPSULE_HALF_HEIGHT, ENEMY_CAPSULE_RADIUS)
+        .setFriction(0.0)
+        .setCollisionGroups((0x0008 << 16) | 0xFFFF),
+      this.body,
+    );
+    this.controller = physics.createCharacterController(0.02);
+    this.controller.setSlideEnabled(true);
+    this.controller.enableAutostep(0.28, 0.2, true);
+    this.controller.setMaxSlopeClimbAngle(Math.PI / 3.8);
+    this.controller.enableSnapToGround(0.2);
+    this.controller.setApplyImpulsesToDynamicBodies(true);
   }
 
   /** Re-bake grid walkability against the live Rapier world (static colliders only). */
   bakeFromPhysics(physics: RAPIER.World): void {
-    // Ensure newly added static colliders are indexed in Rapier's query pipeline.
     physics.step();
-    const probe = new RAPIER.Cuboid(this.agentRadius, 0.7, this.agentRadius);
+    const probe = new RAPIER.Cuboid(this.agentRadius, 0.65, this.agentRadius);
     const identityRot = { x: 0, y: 0, z: 0, w: 1 };
 
     for (let cz = 0; cz < this.rows; cz += 1) {
       for (let cx = 0; cx < this.cols; cx += 1) {
         const w = this.cellToWorld(cx, cz);
-        // Probe above ground (y = 1.1 -> bottom at 0.4, clears floor slab cleanly).
+        // Probe at y = 1.05 (bottom at 0.40 -> clears floors, thresholds & doorsteps; hits walls, trees, poles, lockers).
         const hit = physics.intersectionWithShape(
-          { x: w.x, y: 1.1, z: w.z },
+          { x: w.x, y: 1.05, z: w.z },
           identityRot,
           probe,
           undefined,
           undefined,
-          undefined,
+          this.collider ?? undefined,
           undefined,
           collider => {
             const parent = collider.parent();
@@ -229,10 +343,16 @@ export class EnemyMovement {
   setPose(position: Vec3, yaw = this.yaw): void {
     this.position = { x: position.x, y: position.y, z: position.z };
     this.yaw = yaw;
+    if (this.body) {
+      this.body.setTranslation({ x: position.x, y: ENEMY_BODY_Y, z: position.z }, true);
+      this.body.setNextKinematicTranslation({ x: position.x, y: ENEMY_BODY_Y, z: position.z });
+    }
     this.clearPath();
     this.tunnelTraversalTimer = 0;
     this.tunnelExitTarget = null;
     this.activeTunnelId = null;
+    this.stuckTimer = 0;
+    this.doorWaitTimer = 0;
   }
 
   isTraversingTunnel(): boolean {
@@ -248,17 +368,32 @@ export class EnemyMovement {
   }
 
   getNextPatrolPoint(): Vec3 {
-    const p = this.patrolPoints[this.patrolIndex % this.patrolPoints.length];
-    this.patrolIndex = (this.patrolIndex + 1) % this.patrolPoints.length;
-    return { ...p };
+    // Skip interior waypoints of houses whose door is currently locked (e.g. CCTV room before unlock).
+    const total = this.patrolPoints.length;
+    for (let attempt = 0; attempt < total; attempt += 1) {
+      const p = this.patrolPoints[this.patrolIndex % total];
+      this.patrolIndex = (this.patrolIndex + 1) % total;
+      if (p.houseIndex !== undefined && !this.canEnterHouse(p.houseIndex)) {
+        // Still allow approaching the outside side-path junction, skip interior/doorway.
+        const house = CONFIG.houses[p.houseIndex];
+        if (house && p.z < house.z + house.d / 2 + 2.0) continue;
+      }
+      this.activeTargetInspectSeconds = p.inspectSeconds ?? 0;
+      return { x: p.x, y: p.y, z: p.z };
+    }
+    const fallback = this.patrolPoints[0];
+    this.activeTargetInspectSeconds = fallback.inspectSeconds ?? 0;
+    return { x: fallback.x, y: fallback.y, z: fallback.z };
   }
 
   peekCurrentPatrolPoint(): Vec3 {
-    return { ...this.patrolPoints[this.patrolIndex % this.patrolPoints.length] };
+    const p = this.patrolPoints[this.patrolIndex % this.patrolPoints.length];
+    return { x: p.x, y: p.y, z: p.z };
   }
 
   resetPatrol(): void {
     this.patrolIndex = 0;
+    this.activeTargetInspectSeconds = 0;
     this.clearPath();
   }
 
@@ -266,9 +401,41 @@ export class EnemyMovement {
     this.currentPath = [];
     this.pathCursor = 0;
     this.lastPathUsedTunnel = false;
+    this.stuckTimer = 0;
+  }
+
+  /** Returns true if a point lies inside a house whose door is currently locked. */
+  private isInsideLockedHouse(pos: Vec3): boolean {
+    for (let i = 0; i < CONFIG.houses.length; i += 1) {
+      if (this.canEnterHouse(i)) continue;
+      const h = CONFIG.houses[i];
+      if (
+        pos.x > h.x - h.w / 2 && pos.x < h.x + h.w / 2 &&
+        pos.z > h.z - h.d / 2 && pos.z < h.z + h.d / 2 + 0.4
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Returns true if a closed unlocked house door is directly ahead so she pauses briefly while it swings open. */
+  private isNearHouseDoor(pos: Vec3): { houseIndex: number; doorX: number; doorZ: number; locked: boolean } | null {
+    for (let i = 0; i < CONFIG.houses.length; i += 1) {
+      const h = CONFIG.houses[i];
+      const doorZ = h.z + h.d / 2;
+      if (Math.hypot(pos.x - h.x, pos.z - doorZ) < 1.9) {
+        return { houseIndex: i, doorX: h.x, doorZ, locked: !this.canEnterHouse(i) };
+      }
+    }
+    return null;
   }
 
   setDestination(target: Vec3, allowTunnels = this.tunnelsEnabled): boolean {
+    if (this.isInsideLockedHouse(target)) {
+      this.clearPath();
+      return false;
+    }
     const path = this.findPath(this.position, target, allowTunnels);
     if (path.length === 0) {
       this.clearPath();
@@ -276,11 +443,13 @@ export class EnemyMovement {
     }
     this.currentPath = path;
     this.pathCursor = 0;
+    this.stuckTimer = 0;
     this.lastPathUsedTunnel = path.some(n => n.viaTunnelId !== undefined);
     return true;
   }
 
   isWalkable(pos: Vec3): boolean {
+    if (this.isInsideLockedHouse(pos)) return false;
     const c = this.worldToCell(pos);
     return this.isCellWalkable(c.cx, c.cz);
   }
@@ -293,6 +462,10 @@ export class EnemyMovement {
       this.tunnelTraversalTimer -= dt;
       if (this.tunnelTraversalTimer <= 0) {
         this.position = { ...this.tunnelExitTarget };
+        if (this.body) {
+          this.body.setTranslation({ x: this.position.x, y: ENEMY_BODY_Y, z: this.position.z }, true);
+          this.body.setNextKinematicTranslation({ x: this.position.x, y: ENEMY_BODY_Y, z: this.position.z });
+        }
         exitedTunnelId = this.activeTunnelId;
         this.activeTunnelId = null;
         this.tunnelExitTarget = null;
@@ -304,11 +477,23 @@ export class EnemyMovement {
         reachedEnd: this.pathCursor >= this.currentPath.length,
         enteredTunnelId,
         exitedTunnelId,
+        inspectSeconds: 0,
+        stuck: false,
       };
     }
 
     if (this.pathCursor >= this.currentPath.length) {
-      return { position: this.getPosition(), yaw: this.yaw, reachedEnd: true, enteredTunnelId, exitedTunnelId };
+      const inspect = this.activeTargetInspectSeconds;
+      this.activeTargetInspectSeconds = 0;
+      return {
+        position: this.getPosition(),
+        yaw: this.yaw,
+        reachedEnd: true,
+        enteredTunnelId,
+        exitedTunnelId,
+        inspectSeconds: inspect,
+        stuck: false,
+      };
     }
 
     const node = this.currentPath[this.pathCursor];
@@ -320,54 +505,202 @@ export class EnemyMovement {
       const dx = node.position.x - this.position.x;
       const dz = node.position.z - this.position.z;
       if (Math.hypot(dx, dz) > 1e-4) this.yaw = Math.atan2(dx, dz);
-      return { position: this.getPosition(), yaw: this.yaw, reachedEnd: false, enteredTunnelId, exitedTunnelId };
+      return {
+        position: this.getPosition(),
+        yaw: this.yaw,
+        reachedEnd: false,
+        enteredTunnelId,
+        exitedTunnelId,
+        inspectSeconds: 0,
+        stuck: false,
+      };
     }
 
-    let remaining = speed * dt;
-    while (remaining > 0 && this.pathCursor < this.currentPath.length) {
-      const targetNode = this.currentPath[this.pathCursor];
-      if (targetNode.viaTunnelId) break;
+    // Advance cursor past any nodes we're already right on top of
+    while (this.pathCursor < this.currentPath.length) {
+      const candidate = this.currentPath[this.pathCursor];
+      if (candidate.viaTunnelId) break;
+      const d = Math.hypot(candidate.position.x - this.position.x, candidate.position.z - this.position.z);
+      if (d <= 0.24) {
+        this.pathCursor += 1;
+      } else {
+        break;
+      }
+    }
 
-      const dx = targetNode.position.x - this.position.x;
-      const dz = targetNode.position.z - this.position.z;
-      const dist = Math.hypot(dx, dz);
+    if (this.pathCursor >= this.currentPath.length) {
+      const inspect = this.activeTargetInspectSeconds;
+      this.activeTargetInspectSeconds = 0;
+      return {
+        position: this.getPosition(),
+        yaw: this.yaw,
+        reachedEnd: true,
+        enteredTunnelId,
+        exitedTunnelId,
+        inspectSeconds: inspect,
+        stuck: false,
+      };
+    }
 
-      if (dist > 1e-4) {
-        const desiredYaw = Math.atan2(dx, dz);
-        const turnRate = 9 * dt;
-        const diff = normalizeAngle(desiredYaw - this.yaw);
-        this.yaw += Math.abs(diff) <= turnRate ? diff : Math.sign(diff) * turnRate;
+    const targetNode = this.currentPath[this.pathCursor];
+    if (targetNode.viaTunnelId) {
+      return {
+        position: this.getPosition(),
+        yaw: this.yaw,
+        reachedEnd: false,
+        enteredTunnelId,
+        exitedTunnelId,
+        inspectSeconds: 0,
+        stuck: false,
+      };
+    }
+
+    const dx = targetNode.position.x - this.position.x;
+    const dz = targetNode.position.z - this.position.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist > 1e-4) {
+      const desiredYaw = Math.atan2(dx, dz);
+      const turnRate = 9 * dt;
+      const diff = normalizeAngle(desiredYaw - this.yaw);
+      this.yaw += Math.abs(diff) <= turnRate ? diff : Math.sign(diff) * turnRate;
+    }
+
+    const stepDist = Math.min(dist, Math.max(0, speed * dt));
+    const reqX = dist > 1e-4 ? (dx / dist) * stepDist : 0;
+    const reqZ = dist > 1e-4 ? (dz / dist) * stepDist : 0;
+
+    let stuck = false;
+
+    if (this.physics && this.body && this.collider && this.controller) {
+      // REAL Rapier KinematicCharacterController movement: slides cleanly around trees, poles, benches & walls,
+      // and physically stops at closed doors until map.ts swings them open!
+      this.controller.computeColliderMovement(this.collider, {
+        x: reqX,
+        y: ENEMY_BODY_Y - this.body.translation().y,
+        z: reqZ,
+      });
+      const moved = this.controller.computedMovement();
+      const currentT = this.body.translation();
+      let newX = currentT.x + moved.x;
+      let newZ = currentT.z + moved.z;
+
+      const actualDist = Math.hypot(moved.x, moved.z);
+      const nearDoor = this.isNearHouseDoor(this.position);
+
+      if (stepDist > 0.005 && actualDist < stepDist * 0.18) {
+        if (nearDoor && !nearDoor.locked && this.doorWaitTimer < 0.75) {
+          // Give the physical hinged door ~0.75s to swing open before deciding we're blocked.
+          this.doorWaitTimer += dt;
+        } else if (nearDoor && nearDoor.locked) {
+          // Cannot pass a locked house door — end path cleanly so AI picks next patrol point.
+          this.clearPath();
+          return {
+            position: this.getPosition(),
+            yaw: this.yaw,
+            reachedEnd: true,
+            enteredTunnelId,
+            exitedTunnelId,
+            inspectSeconds: 0,
+            stuck: true,
+          };
+        } else {
+          this.stuckTimer += dt;
+          // Gentle tangent slide nudge around thin trees/poles so she smoothly clears corners.
+          const side = Math.sin(this.yaw * 3 + this.stuckTimer * 4) >= 0 ? 1 : -1;
+          const perpX = dist > 1e-4 ? (-dz / dist) * stepDist * 0.55 * side : 0;
+          const perpZ = dist > 1e-4 ? (dx / dist) * stepDist * 0.55 * side : 0;
+          this.controller.computeColliderMovement(this.collider, {
+            x: perpX,
+            y: 0,
+            z: perpZ,
+          });
+          const nudge = this.controller.computedMovement();
+          newX = currentT.x + nudge.x;
+          newZ = currentT.z + nudge.z;
+
+          if (this.stuckTimer >= 0.6) {
+            stuck = true;
+            this.stuckTimer = 0;
+            this.doorWaitTimer = 0;
+            this.clearPath();
+            return {
+              position: this.getPosition(),
+              yaw: this.yaw,
+              reachedEnd: true,
+              enteredTunnelId,
+              exitedTunnelId,
+              inspectSeconds: 0,
+              stuck: true,
+            };
+          }
+        }
+      } else {
+        this.stuckTimer = Math.max(0, this.stuckTimer - dt * 2);
+        this.doorWaitTimer = Math.max(0, this.doorWaitTimer - dt * 2);
       }
 
-      if (dist <= Math.max(remaining, 0.1)) {
+      // Clamp strictly within park bounds.
+      newX = Math.max(-CONFIG.park + 1.0, Math.min(CONFIG.park - 1.0, newX));
+      newZ = Math.max(-CONFIG.park + 1.0, Math.min(CONFIG.park - 1.0, newZ));
+
+      this.body.setNextKinematicTranslation({ x: newX, y: ENEMY_BODY_Y, z: newZ });
+      this.position.x = newX;
+      this.position.z = newZ;
+
+      if (Math.hypot(targetNode.position.x - newX, targetNode.position.z - newZ) <= 0.34) {
+        this.pathCursor += 1;
+      }
+    } else {
+      // Headless fallback (no Rapier physics world) — keeps unit tests fast and accurate.
+      if (dist <= Math.max(stepDist, 0.1)) {
         const nextPos = { x: targetNode.position.x, y: 0, z: targetNode.position.z };
         if (this.isSegmentBlocked(this.position, nextPos, 0.35)) {
           this.clearPath();
-          return { position: this.getPosition(), yaw: this.yaw, reachedEnd: true, enteredTunnelId, exitedTunnelId };
+          return {
+            position: this.getPosition(),
+            yaw: this.yaw,
+            reachedEnd: true,
+            enteredTunnelId,
+            exitedTunnelId,
+            inspectSeconds: 0,
+            stuck: true,
+          };
         }
         this.position.x = nextPos.x;
         this.position.z = nextPos.z;
-        remaining -= dist;
         this.pathCursor += 1;
       } else {
-        const ratio = remaining / dist;
-        const nextPos = { x: this.position.x + dx * ratio, y: 0, z: this.position.z + dz * ratio };
+        const nextPos = { x: this.position.x + reqX, y: 0, z: this.position.z + reqZ };
         if (this.isSegmentBlocked(this.position, nextPos, 0.35)) {
           this.clearPath();
-          return { position: this.getPosition(), yaw: this.yaw, reachedEnd: true, enteredTunnelId, exitedTunnelId };
+          return {
+            position: this.getPosition(),
+            yaw: this.yaw,
+            reachedEnd: true,
+            enteredTunnelId,
+            exitedTunnelId,
+            inspectSeconds: 0,
+            stuck: true,
+          };
         }
         this.position.x = nextPos.x;
         this.position.z = nextPos.z;
-        remaining = 0;
       }
     }
+
+    const reachedEnd = this.pathCursor >= this.currentPath.length;
+    const inspect = reachedEnd ? this.activeTargetInspectSeconds : 0;
+    if (reachedEnd) this.activeTargetInspectSeconds = 0;
 
     return {
       position: this.getPosition(),
       yaw: this.yaw,
-      reachedEnd: this.pathCursor >= this.currentPath.length,
+      reachedEnd,
       enteredTunnelId,
       exitedTunnelId,
+      inspectSeconds: inspect,
+      stuck,
     };
   }
 
@@ -426,6 +759,7 @@ export class EnemyMovement {
         const nx = cx + dx;
         const nz = cz + dz;
         if (!this.isCellWalkable(nx, nz)) continue;
+        // Strict corner-cutting prevention so she never clips poles, trees, or house doorway jambs.
         if (dx !== 0 && dz !== 0 && (!this.isCellWalkable(cx + dx, cz) || !this.isCellWalkable(cx, cz + dz))) {
           continue;
         }
@@ -513,7 +847,7 @@ export class EnemyMovement {
       raw.length > 0 &&
       !raw[raw.length - 1].viaTunnelId &&
       this.isWalkable(exactGoal) &&
-      !this.isSegmentBlocked(raw[raw.length - 1].position, exactGoal)
+      !this.isSegmentBlocked(raw[raw.length - 1].position, exactGoal, 0.3)
     ) {
       raw[raw.length - 1].position = { x: exactGoal.x, y: 0, z: exactGoal.z };
     }
@@ -556,7 +890,8 @@ export class EnemyMovement {
     const dirZ = dz / dist;
     const perpX = -dirZ;
     const perpZ = dirX;
-    const offsets = padding > 0 ? [0, -0.25, 0.25] : [0];
+    // Wide 3-ray sweep matching the enemy capsule radius so narrow trees & poles are never missed.
+    const offsets = padding > 0 ? [0, -0.32, 0.32] : [0];
     const staticFilter = (collider: RAPIER.Collider) => {
       const parent = collider.parent();
       return parent === null || parent.isFixed();
@@ -564,14 +899,14 @@ export class EnemyMovement {
     for (const side of offsets) {
       const hit = this.physics.castRay(
         new RAPIER.Ray(
-          { x: a.x + perpX * side, y: 1.2, z: a.z + perpZ * side },
+          { x: a.x + perpX * side, y: 1.15, z: a.z + perpZ * side },
           { x: dirX, y: 0, z: dirZ },
         ),
         dist + padding,
         true,
         undefined,
         undefined,
-        undefined,
+        this.collider ?? undefined,
         undefined,
         staticFilter,
       );
@@ -581,7 +916,7 @@ export class EnemyMovement {
   }
 
   private hasWalkLine(a: Vec3, b: Vec3): boolean {
-    if (this.isSegmentBlocked(a, b, 0.25)) return false;
+    if (this.isSegmentBlocked(a, b, 0.32)) return false;
     const dist = Math.hypot(b.x - a.x, b.z - a.z);
     const steps = Math.max(1, Math.ceil(dist / (this.cellSize * 0.45)));
     for (let s = 1; s < steps; s += 1) {
@@ -616,7 +951,7 @@ export class EnemyMovement {
 
   private findNearestWalkableCell(cell: { cx: number; cz: number }) {
     if (this.isCellWalkable(cell.cx, cell.cz)) return cell;
-    for (let r = 1; r <= 10; r += 1) {
+    for (let r = 1; r <= 12; r += 1) {
       for (let dz = -r; dz <= r; dz += 1) {
         for (let dx = -r; dx <= r; dx += 1) {
           if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
