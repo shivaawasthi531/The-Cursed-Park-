@@ -456,7 +456,7 @@ export class EnemyMovement {
     for (let i = 0; i < CONFIG.houses.length; i += 1) {
       const h = CONFIG.houses[i];
       const doorZ = h.z + h.d / 2;
-      if (Math.hypot(pos.x - h.x, pos.z - doorZ) < 1.9) {
+      if (Math.hypot(pos.x - h.x, pos.z - doorZ) < 2.5) {
         return { houseIndex: i, doorX: h.x, doorZ, locked: !this.canEnterHouse(i) };
       }
     }
@@ -468,6 +468,46 @@ export class EnemyMovement {
       this.clearPath();
       return false;
     }
+
+    const startHouse = this.getContainingHouse(this.position);
+    const targetHouse = this.getContainingHouse(target);
+
+    // Crossing out of or into a house: route cleanly through the dead center of its 1.4m doorway
+    // so the capsule never clips diagonally against the door frame/jamb or interior props.
+    if (startHouse && (!targetHouse || targetHouse.index !== startHouse.index)) {
+      const exitChain: PathNode[] = [
+        { position: startHouse.insideDoor },
+        { position: startHouse.door },
+        { position: startHouse.outsideDoor },
+      ];
+      const rest = this.findPath(startHouse.outsideDoor, target, allowTunnels);
+      const combined = rest.length > 0 ? [...exitChain, ...rest] : exitChain;
+      this.currentPath = combined;
+      this.pathCursor = 0;
+      this.stuckTimer = 0;
+      this.lastPathUsedTunnel = combined.some(n => n.viaTunnelId !== undefined);
+      return true;
+    }
+
+    if (!startHouse && targetHouse && this.canEnterHouse(targetHouse.index)) {
+      const approach = this.findPath(this.position, targetHouse.outsideDoor, allowTunnels);
+      if (approach.length === 0) {
+        this.clearPath();
+        return false;
+      }
+      const combined: PathNode[] = [
+        ...approach,
+        { position: targetHouse.door },
+        { position: targetHouse.insideDoor },
+        { position: { x: target.x, y: 0, z: target.z } },
+      ];
+      this.currentPath = combined;
+      this.pathCursor = 0;
+      this.stuckTimer = 0;
+      this.lastPathUsedTunnel = combined.some(n => n.viaTunnelId !== undefined);
+      return true;
+    }
+
     const path = this.findPath(this.position, target, allowTunnels);
     if (path.length === 0) {
       this.clearPath();
@@ -621,8 +661,8 @@ export class EnemyMovement {
       const nearDoor = this.isNearHouseDoor(this.position);
 
       if (stepDist > 0.005 && actualDist < stepDist * 0.18) {
-        if (nearDoor && !nearDoor.locked && this.doorWaitTimer < 0.75) {
-          // Give the physical hinged door ~0.75s to swing open before deciding we're blocked.
+        if (nearDoor && !nearDoor.locked && this.doorWaitTimer < 1.6) {
+          // Give the physical hinged door time to swing completely clear before deciding we're blocked.
           this.doorWaitTimer += dt;
         } else if (nearDoor && nearDoor.locked) {
           // Cannot pass a locked house door — end path cleanly so AI picks next patrol point.
@@ -652,6 +692,40 @@ export class EnemyMovement {
           newZ = currentT.z + nudge.z;
 
           if (this.stuckTimer >= 0.6) {
+            // If stuck inside a building (breaker panel, table, wardrobe, door jamb),
+            // cleanly slide back toward the open room center and thread out the doorway.
+            const insideHouse = this.getContainingHouse(this.position);
+            if (insideHouse && this.canEnterHouse(insideHouse.index)) {
+              const cx = insideHouse.center.x;
+              const cz = insideHouse.center.z;
+              const toCenterX = cx - this.position.x;
+              const toCenterZ = cz - this.position.z;
+              const toCenterLen = Math.hypot(toCenterX, toCenterZ);
+              const pullX = toCenterLen > 0.05 ? this.position.x + (toCenterX / toCenterLen) * Math.min(toCenterLen, 0.75) : cx;
+              const pullZ = toCenterLen > 0.05 ? this.position.z + (toCenterZ / toCenterLen) * Math.min(toCenterLen, 0.75) : cz;
+              this.position.x = pullX;
+              this.position.z = pullZ;
+              this.body.setTranslation({ x: pullX, y: ENEMY_BODY_Y, z: pullZ }, true);
+              this.body.setNextKinematicTranslation({ x: pullX, y: ENEMY_BODY_Y, z: pullZ });
+              this.currentPath = [
+                { position: insideHouse.insideDoor },
+                { position: insideHouse.door },
+                { position: insideHouse.outsideDoor },
+              ];
+              this.pathCursor = 0;
+              this.stuckTimer = 0;
+              this.doorWaitTimer = 0;
+              return {
+                position: this.getPosition(),
+                yaw: this.yaw,
+                reachedEnd: false,
+                enteredTunnelId,
+                exitedTunnelId,
+                inspectSeconds: 0,
+                stuck: false,
+              };
+            }
+
             stuck = true;
             this.stuckTimer = 0;
             this.doorWaitTimer = 0;
