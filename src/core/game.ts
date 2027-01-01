@@ -57,7 +57,8 @@ export async function startGame() {
   document.body.prepend(renderer.domElement);
   const scene = new THREE.Scene();
   const stats = createStats(renderer, scene);
-  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 120);
+  // Keep far plane tight (58m keeps sky moon/stars visible at 50m while cutting far world draws).
+  const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 58);
   scene.add(camera);
   const grade = createGrade(renderer, scene, camera);
   addEventListener('resize', () => {
@@ -87,6 +88,7 @@ export async function startGame() {
   }
   const lighting = createLighting(scene);
   const sky = createSky(scene);
+  const culler = createDistanceCuller(scene, { maxDistance: CONFIG.renderDistance });
   renderer.render(scene, camera);
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   const [rideModule, audioModule, enemyModule, testEnemyModule] = await Promise.all([
@@ -119,7 +121,18 @@ export async function startGame() {
   });
   player = new Player(physics, camera, input);
   player.setHeldItem(inv.selected());
-  const hiding = createHiding(map.hideSpots, player.state);
+  const audio = createAudio();
+  const hiding = createHiding(map.hideSpots, player.state, {
+    onEnter: spot => {
+      if (spot.insideX !== undefined && spot.insideZ !== undefined) {
+        player?.enterWardrobe(spot.insideX, spot.insideZ, spot.facingYaw ?? 0);
+      }
+    },
+    onExit: spot => {
+      player?.exitWardrobe(spot.x, spot.z);
+    },
+    onDoorSound: () => audio.playDoorCreak(),
+  });
   const menu = createMenu();
   const diary = createDiary(scene);
   const subtitles = createSubtitles();
@@ -127,22 +140,60 @@ export async function startGame() {
   const pump = createPumpHouse(scene);
   const control = createControlRoom(scene);
   const mirror = createMirrorHouse(scene);
-  const audio = createAudio();
   const cctv = createCctvRoom(scene, renderer);
   const parkMap = createParkMap();
   parkMap.setTrees(map.treePositions);
   const rides = createRides(scene, {
     onSwingsStartle: () => audio.playSwingCreak(),
   });
+  const playFullscreenVideo = (src: string, onDone: () => void, muteGameAudio = false) => {
+    document.exitPointerLock();
+    if (muteGameAudio) audio.setMuted(true);
+
+    const overlay = document.createElement('div');
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:30000;background:#000;display:flex;align-items:center;justify-content:center;';
+    const video = document.createElement('video');
+    video.src = src;
+    video.playsInline = true;
+    video.style.cssText = 'width:100%;height:100%;object-fit:cover;background:#000;';
+    overlay.appendChild(video);
+    document.body.appendChild(overlay);
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      video.pause();
+      overlay.remove();
+      if (muteGameAudio) audio.setMuted(false);
+      onDone();
+    };
+
+    video.addEventListener('ended', finish, { once: true });
+    video.addEventListener('error', finish, { once: true });
+    void video.play().catch(finish);
+  };
+
+  let endingPlaying = false;
   const gates = createGates(scene, physics, inv, () => {
+    if (endingPlaying || menu.state.over) return;
+    endingPlaying = true;
     const secret = data.pages.length === 4;
     if (secret) { data.hardMode = true; save(); }
     const escapedDay = daySystem.getDay();
     daySystem.endRun();
-    menu.end(
-      secret ? 'The curse is broken' : 'You escaped… but someone is crying',
-      `Escaped on Day ${escapedDay} of ${MAX_DAYS}. Temporary run progress has been cleared.`,
-      () => daySystem.endRun(),
+    playFullscreenVideo(
+      secret ? hiddenEndingUrl : successEndingUrl,
+      () => {
+        endingPlaying = false;
+        menu.end(
+          secret ? 'The curse is broken' : 'You escaped… but someone is crying',
+          `Escaped on Day ${escapedDay} of ${MAX_DAYS}. Temporary run progress has been cleared.`,
+          () => daySystem.endRun(),
+        );
+      },
+      true,
     );
   }, () => audio.playWoodCrack());
   const scare = createJumpscare(scene, camera, renderer.domElement, audio.playJumpscare);
@@ -163,8 +214,17 @@ export async function startGame() {
   });
 
   const endWithGameOver = (title: string, subtitle: string) => {
+    if (endingPlaying || menu.state.over) return;
+    endingPlaying = true;
     daySystem.endRun();
-    menu.end(title, subtitle, () => daySystem.endRun());
+    playFullscreenVideo(
+      failedEndingUrl,
+      () => {
+        endingPlaying = false;
+        menu.end(title, subtitle, () => daySystem.endRun());
+      },
+      true,
+    );
   };
 
   on('playerCaught', () => {
@@ -235,24 +295,27 @@ export async function startGame() {
 
   home.playButton.addEventListener('click', () => {
     if (gameStarted || dayTransition.isActive()) return;
-    crazy.start();
-    daySystem.startFreshRun();
-    hud.setDay(1, MAX_DAYS, MAX_DAYS);
-    hud.setClock('12:00 a.m.', false);
-    void dayTransition.showStartSequence(
-      1,
-      MAX_DAYS,
-      () => {
-        // Hide the home screen only once solid black fully covers the viewport.
-        home.hideImmediate();
-      },
-      () => {
-        // Start live gameplay while still behind solid black so the stuck screen never appears.
-        gameStarted = true;
-        subtitles.playIntro();
-        input.requestMouseLockWithRetry();
-      },
-    );
+    home.hideImmediate();
+    playFullscreenVideo(introVideoUrl, () => {
+      crazy.start();
+      daySystem.startFreshRun();
+      hud.setDay(1, MAX_DAYS, MAX_DAYS);
+      hud.setClock('12:00 a.m.', false);
+      void dayTransition.showStartSequence(
+        1,
+        MAX_DAYS,
+        () => {
+          // Hide the home screen only once solid black fully covers the viewport.
+          home.hideImmediate();
+        },
+        () => {
+          // Start live gameplay while still behind solid black so the stuck screen never appears.
+          gameStarted = true;
+          subtitles.playIntro();
+          input.requestMouseLockWithRetry();
+        },
+      );
+    });
   }, { once: true });
 
   addEventListener('keydown', e => {
@@ -405,7 +468,7 @@ export async function startGame() {
           }
           return '';
         }, ''),
-        safe('hiding', () => hiding(use, Math.abs(input.moveX) > 0.01 || Math.abs(input.moveZ) > 0.01), ''),
+        safe('hiding', () => hiding(use), ''),
       ];
       const riding = rides.controller.isRidingFerris();
       hud.prompt(
@@ -457,7 +520,9 @@ export async function startGame() {
         audio.setEntityAudio(dist, seesPlayer, dt);
       }, undefined);
       safe('park map', () => parkMap.update(p, rides.controller.getLastEnemyReveal(), realEnemy?.movement.getPosition(), camera.rotation.y), undefined);
-      safe('CCTV render', () => cctv.update(dt, p), undefined);
+      // Only run the expensive CCTV offscreen render pass when near the CCTV room!
+      const nearCctv = Math.hypot(p.x - CONFIG.houses[4].x, p.z - CONFIG.houses[4].z) < 16;
+      if (nearCctv) safe('CCTV render', () => cctv.update(dt, p), undefined);
       safe('gate physics', () => gates.update(dt), undefined);
     } else {
       safe('audio idle', () => audio.setMovement('idle'), undefined);
@@ -472,6 +537,7 @@ export async function startGame() {
     safe('lighting', () => lighting.update(dt), undefined);
     safe('subtitles', () => subtitles.update(dt), undefined);
     safe('sky', () => sky(dt, camera.position), undefined);
+    safe('distance culler', () => culler.update(camera.position), undefined);
     safe('grade render', () => grade.render(dt), undefined);
     safe('stats', () => stats.end(), undefined);
     if (import.meta.env.DEV && !debug.hidden) {
@@ -484,6 +550,7 @@ export async function startGame() {
         `hidden=${player?.state.hidden ?? false} stuck=${currentStuck}`,
         `player: x=${p?.x.toFixed(2)} y=${p?.y.toFixed(2)} z=${p?.z.toFixed(2)}`,
         player?.movementDebug() ?? 'actual movement: n/a',
+        `culler: vis=${culler.getStats().visible} culled=${culler.getStats().culled} (${CONFIG.renderDistance}m)`,
         `last exception: ${lastException}`,
       ].join('\n');
     }
