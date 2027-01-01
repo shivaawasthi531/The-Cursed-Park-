@@ -409,6 +409,33 @@ export class EnemyMovement {
     this.stuckTimer = 0;
   }
 
+  /** Returns house geometry/doorway helpers if `pos` is currently inside a house footprint. */
+  private getContainingHouse(pos: Vec3): {
+    index: number;
+    center: Vec3;
+    insideDoor: Vec3;
+    door: Vec3;
+    outsideDoor: Vec3;
+  } | null {
+    for (let i = 0; i < CONFIG.houses.length; i += 1) {
+      const h = CONFIG.houses[i];
+      if (
+        pos.x > h.x - h.w / 2 && pos.x < h.x + h.w / 2 &&
+        pos.z > h.z - h.d / 2 && pos.z < h.z + h.d / 2 + 0.15
+      ) {
+        const doorZ = h.z + h.d / 2;
+        return {
+          index: i,
+          center: { x: h.x, y: 0, z: h.z + 0.5 },
+          insideDoor: { x: h.x, y: 0, z: doorZ - 1.1 },
+          door: { x: h.x, y: 0, z: doorZ },
+          outsideDoor: { x: h.x, y: 0, z: doorZ + 1.5 },
+        };
+      }
+    }
+    return null;
+  }
+
   /** Returns true if a point lies inside a house whose door is currently locked. */
   private isInsideLockedHouse(pos: Vec3): boolean {
     for (let i = 0; i < CONFIG.houses.length; i += 1) {
